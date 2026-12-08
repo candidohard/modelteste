@@ -1,0 +1,2754 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LêMágico — Livro Digital Interativo de Alfabetização</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Tone.js para efeitos sonoros suaves e acolhedores (sem URLs externas de áudio) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+  <!-- Fontes infantis legíveis: Fredoka (títulos e texto de leitura) e Nunito (interface) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Fredoka', 'sans-serif'],
+            sans: ['Nunito', 'sans-serif'],
+          },
+          colors: {
+            magic: {
+              sky: '#E0F2FE',
+              sun: '#FDE047',
+              coral: '#FB7185',
+              mint: '#34D399',
+              purple: '#8B5CF6',
+              cream: '#FFFDF7',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Nunito', sans-serif;
+      background: linear-gradient(180deg, #FFFDF7 0%, #F0F9FF 100%);
+      color: #1E293B;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    h1, h2, h3, .font-kid {
+      font-family: 'Fredoka', sans-serif;
+    }
+
+    /* Animação suave de flutuação para ilustrações e personagens */
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    .animate-float {
+      animation: floatSlow 3.6s ease-in-out infinite;
+    }
+
+    /* Pulso do microfone quando está ouvindo a criança */
+    @keyframes micPulse {
+      0% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.7); transform: scale(1); }
+      70% { box-shadow: 0 0 0 22px rgba(251, 113, 133, 0); transform: scale(1.04); }
+      100% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0); transform: scale(1); }
+    }
+    .mic-listening {
+      animation: micPulse 1.4s infinite;
+    }
+
+    /* Transição de virar página do livro */
+    @keyframes pageIn {
+      from { opacity: 0; transform: translateX(20px) scale(0.98); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    .page-enter {
+      animation: pageIn 0.35s ease-out forwards;
+    }
+
+    /* Barras de onda sonora animadas */
+    @keyframes waveBar {
+      0%, 100% { height: 10px; }
+      50% { height: 34px; }
+    }
+    .wave-bar {
+      animation: waveBar 0.75s ease-in-out infinite;
+    }
+
+    /* Confete de celebração */
+    @keyframes confettiFall {
+      0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(180px) rotate(360deg); opacity: 0; }
+    }
+    .confetti-piece {
+      animation: confettiFall 2.2s ease-in infinite;
+    }
+
+    /* Sombra estilo botão de livro infantil tátil */
+    .btn-kid {
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .btn-kid:active {
+      transform: translateY(3px);
+    }
+
+    /* Destaque suave para palavras que faltam na leitura parcial */
+    @keyframes wordPulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45); }
+      50% { transform: scale(1.06); box-shadow: 0 0 0 10px rgba(245, 158, 11, 0); }
+    }
+    .word-next-target {
+      animation: wordPulse 1.6s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Barra de Navegação Superior -->
+  <header id="top-nav" class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-sky-100 shadow-sm"></header>
+
+  <!-- Container Principal da Aplicação (SPA) -->
+  <main id="app" class="flex-1 w-full max-w-5xl mx-auto px-4 py-5 sm:py-8"></main>
+
+  <!-- Container de Notificações Toast (substitui alert) -->
+  <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[92%] max-w-md pointer-events-none"></div>
+
+  <!-- Modal Reutilizável (substitui confirm e diálogos) -->
+  <div id="modal-overlay" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modal-content" class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 border-4 border-sky-100"></div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. MOTOR DE ÁUDIO SUAVE (TONE.JS) E SÍNTESE DE VOZ (TTS PT-BR)
+       ========================================================================= */
+    const SoundFX = {
+      enabled: true,
+      synth: null,
+      init() {
+        try {
+          if (typeof Tone !== 'undefined' && !this.synth) {
+            this.synth = new Tone.PolySynth(Tone.Synth, {
+              oscillator: { type: 'sine' },
+              envelope: { attack: 0.02, decay: 0.2, sustain: 0.1, release: 0.6 }
+            }).toDestination();
+            this.synth.volume.value = -10;
+          }
+        } catch (err) {
+          console.warn('Tone.js indisponível:', err);
+        }
+      },
+      async play(type) {
+        if (!this.enabled) return;
+        try {
+          if (typeof Tone !== 'undefined') {
+            if (Tone.context.state !== 'running') await Tone.start();
+            this.init();
+            const now = Tone.now();
+            if (type === 'success') {
+              this.synth.triggerAttackRelease(['C5', 'E5', 'G5'], '8n', now);
+              this.synth.triggerAttackRelease('C6', '4n', now + 0.16);
+            } else if (type === 'page') {
+              this.synth.triggerAttackRelease('E5', '16n', now);
+              this.synth.triggerAttackRelease('G5', '16n', now + 0.08);
+            } else if (type === 'encourage') {
+              this.synth.triggerAttackRelease('D5', '8n', now);
+              this.synth.triggerAttackRelease('E5', '8n', now + 0.14);
+            } else if (type === 'celebrate') {
+              ['C5', 'E5', 'G5', 'B5', 'C6'].forEach((n, i) => {
+                this.synth.triggerAttackRelease(n, '8n', now + i * 0.1);
+              });
+            } else if (type === 'mic') {
+              this.synth.triggerAttackRelease('A4', '16n', now);
+            } else if (type === 'ready') {
+              // Sinal sonoro discreto avisando que o microfone está pronto para ouvir
+              this.synth.triggerAttackRelease('G5', '32n', now);
+              this.synth.triggerAttackRelease('C6', '16n', now + 0.08);
+            }
+          }
+        } catch (err) {
+          // Silencioso caso o navegador bloqueie áudio automático
+        }
+      }
+    };
+
+    const VoiceNarrator = {
+      isSpeaking: false,
+      _fallbackTimer: null,
+
+      /**
+       * Reproduz fala acolhedora em pt-BR garantindo que o microfone esteja desligado
+       * durante a fala do personagem (evita eco/interferência) e resolve uma Promise ao terminar.
+       */
+      speak(text, rate = 0.92) {
+        return new Promise((resolve) => {
+          try {
+            // Garante que o microfone nunca capte a voz da própria plataforma
+            stopListening();
+            this.stop();
+
+            if (!('speechSynthesis' in window) || !text) {
+              resolve();
+              return;
+            }
+
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'pt-BR';
+            utter.rate = rate;
+            utter.pitch = 1.12;
+            const voices = window.speechSynthesis.getVoices();
+            const ptVoice = voices.find(v => v.lang && v.lang.toLowerCase().includes('pt-br')) ||
+                            voices.find(v => v.lang && v.lang.toLowerCase().startsWith('pt'));
+            if (ptVoice) utter.voice = ptVoice;
+
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              this.isSpeaking = false;
+              clearTimeout(this._fallbackTimer);
+              // Pequena pausa pós-fala para eliminar eco acústico antes de abrir o microfone
+              setTimeout(resolve, 260);
+            };
+
+            utter.onstart = () => { this.isSpeaking = true; };
+            utter.onend = finish;
+            utter.onerror = finish;
+
+            // Timeout de segurança caso o navegador não dispare onend
+            const estimatedMs = Math.max(2400, Math.min(12000, text.length * 95));
+            this._fallbackTimer = setTimeout(finish, estimatedMs);
+
+            this.isSpeaking = true;
+            window.speechSynthesis.speak(utter);
+          } catch (err) {
+            this.isSpeaking = false;
+            console.warn('Erro no TTS:', err);
+            resolve();
+          }
+        });
+      },
+
+      stop() {
+        try {
+          clearTimeout(this._fallbackTimer);
+          this.isSpeaking = false;
+          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        } catch (e) {}
+      }
+    };
+
+    /* =========================================================================
+       2. MOTOR DE RECONHECIMENTO DE VOZ (ASR REAL) E ANÁLISE FONÉTICA INFANTIL
+       ========================================================================= */
+    const SpeechEvaluator = {
+      /**
+       * Normaliza texto em Português do Brasil removendo pontuação e acentos.
+       */
+      normalize(text) {
+        return (text || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+      },
+
+      /**
+       * Cria chave fonética tolerante às variações naturais da fala infantil (4 a 8 anos)
+       * e sotaques regionais do português brasileiro.
+       * Ex: troca comum de R/L ("blincar"/"brincar"), CH/X, S/Z/SS/Ç, LH/I, finais com L/U.
+       */
+      phoneticKey(word) {
+        let w = this.normalize(word);
+        if (!w) return '';
+        w = w
+          .replace(/ç/g, 's')
+          .replace(/ss/g, 's')
+          .replace(/sc/g, 's')
+          .replace(/xc/g, 's')
+          .replace(/z/g, 's')
+          .replace(/ch/g, 'x')
+          .replace(/sh/g, 'x')
+          .replace(/ge/g, 'je')
+          .replace(/gi/g, 'ji')
+          .replace(/qu/g, 'k')
+          .replace(/c(?=[aou])/g, 'k')
+          .replace(/ce/g, 'se')
+          .replace(/ci/g, 'si')
+          .replace(/lh/g, 'i')
+          .replace(/nh/g, 'n')
+          .replace(/rr/g, 'r')
+          .replace(/h/g, '')
+          .replace(/l$/g, 'u') // "sol" ~ "sou", "azul" ~ "azuu"
+          .replace(/r$/g, '')  // "brincar" ~ "brinca" (fala natural BR)
+          .replace(/([a-z])\1+/g, '$1');
+        return w;
+      },
+
+      /**
+       * Distância de Levenshtein para tolerar pequenas imprecisões de pronúncia ou ASR.
+       */
+      levenshtein(a, b) {
+        if (a === b) return 0;
+        if (!a.length) return b.length;
+        if (!b.length) return a.length;
+        const matrix = Array.from({ length: b.length + 1 }, (_, i) => [i]);
+        for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
+        for (let i = 1; i <= b.length; i++) {
+          for (let j = 1; j <= a.length; j++) {
+            const cost = a[j - 1] === b[i - 1] ? 0 : 1;
+            matrix[i][j] = Math.min(
+              matrix[i - 1][j] + 1,
+              matrix[i][j - 1] + 1,
+              matrix[i - 1][j - 1] + cost
+            );
+          }
+        }
+        return matrix[b.length][a.length];
+      },
+
+      /**
+       * Verifica se uma palavra falada corresponde à palavra esperada
+       * considerando fonética infantil e pequenas variações.
+       */
+      wordsMatch(expectedRaw, spokenRaw) {
+        const exp = this.normalize(expectedRaw);
+        const spk = this.normalize(spokenRaw);
+        if (!exp || !spk) return false;
+        if (exp === spk) return true;
+
+        const pExp = this.phoneticKey(exp);
+        const pSpk = this.phoneticKey(spk);
+        if (pExp === pSpk) return true;
+
+        // Tolerância fonética para troca r/l comum na faixa de 4-6 anos
+        if (pExp.replace(/r/g, 'l') === pSpk.replace(/r/g, 'l')) return true;
+
+        // Para palavras curtas (1-3 letras), exige correspondência mais exata
+        if (exp.length <= 2) {
+          return pExp === pSpk;
+        }
+        const maxDist = exp.length <= 4 ? 1 : Math.floor(exp.length * 0.34);
+        return this.levenshtein(pExp, pSpk) <= maxDist;
+      },
+
+      /**
+       * Avalia a leitura completa ou parcial comparando o texto esperado com a transcrição.
+       * Mantém palavras já lidas anteriormente na página (previouslyMatchedIndices) para permitir
+       * que a criança complete apenas o trecho que faltou sem precisar recomeçar do zero.
+       *
+       * Retorna 3 situações distintas:
+       * - 'complete'     (Situação A): leitura concluída
+       * - 'partial'      (Situação B): leitura parcialmente concluída
+       * - 'unrecognized' (Situação C): fala não reconhecida / ruído / silêncio
+       */
+      evaluate(expectedText, transcriptsArray, level = 1, previouslyMatchedIndices = []) {
+        const cleanExpectedWords = expectedText.trim().split(/\s+/).filter(Boolean);
+        const candidates = (transcriptsArray || []).filter(Boolean);
+        const prevSet = new Set(previouslyMatchedIndices || []);
+
+        // Situação C: nenhum texto real reconhecido
+        if (candidates.length === 0) {
+          const wordResults = cleanExpectedWords.map((w, idx) => ({
+            word: w,
+            clean: this.normalize(w),
+            matched: prevSet.has(idx)
+          }));
+          const remainingWordsRaw = wordResults.filter(wr => !wr.matched).map(wr => wr.word);
+          return {
+            status: 'unrecognized',
+            passed: false,
+            score: prevSet.size / Math.max(1, cleanExpectedWords.length),
+            transcript: '',
+            wordResults,
+            matchedIndices: Array.from(prevSet),
+            newlyMatchedCount: 0,
+            readPhrase: wordResults.filter(wr => wr.matched).map(wr => wr.word).join(' '),
+            remainingPhrase: remainingWordsRaw.join(' '),
+            missingWords: wordResults.filter(wr => !wr.matched).map(wr => wr.clean),
+            matchedWords: wordResults.filter(wr => wr.matched).map(wr => wr.clean)
+          };
+        }
+
+        let bestEval = null;
+
+        for (const candidate of candidates) {
+          const spokenWords = this.normalize(candidate).split(' ').filter(Boolean);
+          let cursor = 0;
+          const wordResults = [];
+          const matchedWords = [];
+          const missingWords = [];
+          const matchedIndices = [];
+          let newlyMatchedCount = 0;
+
+          for (let idx = 0; idx < cleanExpectedWords.length; idx++) {
+            const expWord = cleanExpectedWords[idx];
+            const normExp = this.normalize(expWord);
+            let found = prevSet.has(idx);
+
+            if (!found) {
+              // Busca respeitando a sequência com janela flexível (permite repetições e pausas)
+              for (let i = cursor; i < Math.min(spokenWords.length, cursor + 4); i++) {
+                if (this.wordsMatch(normExp, spokenWords[i])) {
+                  found = true;
+                  cursor = i + 1;
+                  newlyMatchedCount += 1;
+                  break;
+                }
+              }
+
+              // Fallback: verifica se a palavra foi dita fora de ordem ou ao completar apenas o final
+              if (!found) {
+                const anyIdx = spokenWords.findIndex(sw => this.wordsMatch(normExp, sw));
+                if (anyIdx !== -1) {
+                  found = true;
+                  newlyMatchedCount += 1;
+                }
+              }
+            }
+
+            wordResults.push({ word: expWord, clean: normExp, matched: found });
+            if (found) {
+              matchedIndices.push(idx);
+              matchedWords.push(normExp);
+            } else if (normExp.length > 2) {
+              missingWords.push(normExp);
+            }
+          }
+
+          const score = cleanExpectedWords.length > 0
+            ? matchedIndices.length / cleanExpectedWords.length
+            : 0;
+
+          // Critério adaptativo por nível (sempre exigindo correspondência real com o texto)
+          const requiredScore = level === 1 ? 1.0 : (level === 2 ? 0.78 : 0.75);
+          const passed = score >= requiredScore;
+
+          let status = 'unrecognized';
+          if (passed) {
+            status = 'complete';
+          } else if (matchedIndices.length > 0 && (newlyMatchedCount > 0 || prevSet.size > 0)) {
+            status = 'partial';
+          }
+
+          const readPhrase = wordResults.filter(wr => wr.matched).map(wr => wr.word).join(' ');
+          const remainingPhrase = wordResults.filter(wr => !wr.matched).map(wr => wr.word).join(' ');
+
+          const currentEval = {
+            status,
+            passed,
+            score,
+            transcript: candidate,
+            wordResults,
+            matchedIndices,
+            newlyMatchedCount,
+            readPhrase,
+            remainingPhrase,
+            missingWords,
+            matchedWords
+          };
+
+          if (!bestEval || currentEval.score > bestEval.score) {
+            bestEval = currentEval;
+          }
+        }
+
+        return bestEval;
+      }
+    };
+
+    /* =========================================================================
+       2.5 PERSONAGEM-GUIA (LINO, A CORUJINHA AMIGA) COM EXPRESSÕES DINÂMICAS
+       ========================================================================= */
+    function renderGuideCharacterSVG(mood = 'idle') {
+      const expressions = {
+        idle: {
+          eyes: `<circle cx="38" cy="44" r="6" fill="#1E293B"/><circle cx="40" cy="42" r="2" fill="#FFF"/>
+                 <circle cx="62" cy="44" r="6" fill="#1E293B"/><circle cx="64" cy="42" r="2" fill="#FFF"/>`,
+          mouth: `<polygon points="46,53 54,53 50,60" fill="#F59E0B"/>`,
+          badge: ''
+        },
+        listening: {
+          eyes: `<circle cx="38" cy="43" r="7" fill="#1E293B"/><circle cx="40" cy="40" r="2.5" fill="#FFF"/>
+                 <circle cx="62" cy="43" r="7" fill="#1E293B"/><circle cx="64" cy="40" r="2.5" fill="#FFF"/>`,
+          mouth: `<polygon points="47,54 53,54 50,59" fill="#F59E0B"/>`,
+          badge: `<circle cx="84" cy="22" r="9" fill="#FB7185"/><text x="79" y="26" font-size="11" fill="#FFF">👂</text>`
+        },
+        happy: {
+          eyes: `<path d="M32,45 Q38,38 44,45" stroke="#1E293B" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+                 <path d="M56,45 Q62,38 68,45" stroke="#1E293B" stroke-width="3.5" fill="none" stroke-linecap="round"/>`,
+          mouth: `<polygon points="45,52 55,52 50,61" fill="#F59E0B"/>`,
+          badge: `<text x="75" y="25" font-size="18">⭐</text>`
+        },
+        encouraging: {
+          eyes: `<circle cx="38" cy="44" r="6" fill="#1E293B"/><circle cx="40" cy="42" r="2.2" fill="#FFF"/>
+                 <circle cx="62" cy="44" r="6" fill="#1E293B"/><circle cx="64" cy="42" r="2.2" fill="#FFF"/>`,
+          mouth: `<polygon points="46,53 54,53 50,59" fill="#F59E0B"/>`,
+          badge: `<text x="75" y="25" font-size="16">💛</text>`
+        },
+        excited: {
+          eyes: `<path d="M31,45 Q38,36 45,45" stroke="#1E293B" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+                 <path d="M55,45 Q62,36 69,45" stroke="#1E293B" stroke-width="3.5" fill="none" stroke-linecap="round"/>`,
+          mouth: `<polygon points="44,51 56,51 50,62" fill="#F59E0B"/>`,
+          badge: `<text x="73" y="24" font-size="18">🎉</text>`
+        }
+      };
+      const exp = expressions[mood] || expressions.idle;
+      return `
+        <svg viewBox="0 0 100 100" class="w-full h-full">
+          <!-- Corpo da Corujinha Lino -->
+          <circle cx="50" cy="54" r="36" fill="#8B5CF6"/>
+          <ellipse cx="50" cy="66" rx="22" ry="20" fill="#EDE9FE"/>
+          <!-- Orelhinhas -->
+          <polygon points="22,30 28,12 40,24" fill="#7C3AED"/>
+          <polygon points="78,30 72,12 60,24" fill="#7C3AED"/>
+          <!-- Asinhas -->
+          <ellipse cx="17" cy="58" rx="9" ry="16" fill="#6D28D9" transform="rotate(-14 17 58)"/>
+          <ellipse cx="83" cy="58" rx="9" ry="16" fill="#6D28D9" transform="rotate(14 83 58)"/>
+          <!-- Olhos grandes claros -->
+          <circle cx="38" cy="44" r="12" fill="#FFFFFF"/>
+          <circle cx="62" cy="44" r="12" fill="#FFFFFF"/>
+          ${exp.eyes}
+          <!-- Bochechas coradas -->
+          <circle cx="27" cy="54" r="4" fill="#FDA4AF" opacity="0.7"/>
+          <circle cx="73" cy="54" r="4" fill="#FDA4AF" opacity="0.7"/>
+          ${exp.mouth}
+          ${exp.badge}
+        </svg>
+      `;
+    }
+
+    /* =========================================================================
+       3. GERADOR DE ILUSTRAÇÕES INFANTIS EM SVG (LIVRO ILUSTRADO)
+       ========================================================================= */
+    function renderSceneSVG(sceneKey) {
+      const scenes = {
+        casa: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <defs><linearGradient id="sky1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#BAE6FD"/><stop offset="100%" stop-color="#E0F2FE"/></linearGradient></defs>
+            <rect width="400" height="240" rx="24" fill="url(#sky1)"/>
+            <circle cx="330" cy="52" r="28" fill="#FDE047"/>
+            <ellipse cx="90" cy="55" rx="34" ry="16" fill="#FFFFFF" opacity="0.9"/>
+            <ellipse cx="115" cy="50" rx="22" ry="14" fill="#FFFFFF" opacity="0.9"/>
+            <rect x="0" y="175" width="400" height="65" fill="#86EFAC"/>
+            <rect x="130" y="105" width="140" height="85" rx="8" fill="#FEF3C7" stroke="#F59E0B" stroke-width="4"/>
+            <polygon points="115,110 200,45 285,110" fill="#FB7185" stroke="#E11D48" stroke-width="4" stroke-linejoin="round"/>
+            <rect x="182" y="140" width="36" height="50" rx="6" fill="#B45309"/>
+            <circle cx="210" cy="166" r="3.5" fill="#FDE047"/>
+            <rect x="145" y="125" width="26" height="26" rx="4" fill="#7DD3FC" stroke="#0284C7" stroke-width="3"/>
+            <rect x="229" y="125" width="26" height="26" rx="4" fill="#7DD3FC" stroke="#0284C7" stroke-width="3"/>
+            <circle cx="75" cy="155" r="26" fill="#22C55E"/>
+            <rect x="70" y="165" width="10" height="28" fill="#92400E"/>
+          </svg>`,
+        bola: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#DBEAFE"/>
+            <rect x="0" y="175" width="400" height="65" fill="#4ADE80"/>
+            <ellipse cx="200" cy="192" rx="52" ry="12" fill="#16A34A" opacity="0.35"/>
+            <g class="animate-float">
+              <circle cx="200" cy="122" r="56" fill="#3B82F6" stroke="#1D4ED8" stroke-width="4"/>
+              <path d="M160,82 Q200,122 160,162" fill="none" stroke="#FFFFFF" stroke-width="6"/>
+              <path d="M240,82 Q200,122 240,162" fill="none" stroke="#FFFFFF" stroke-width="6"/>
+              <circle cx="200" cy="122" r="18" fill="#FDE047" stroke="#FFFFFF" stroke-width="4"/>
+            </g>
+            <circle cx="75" cy="55" r="14" fill="#FDE047"/>
+            <circle cx="320" cy="70" r="10" fill="#FB7185"/>
+          </svg>`,
+        gato: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#FEF9C3"/>
+            <rect x="0" y="178" width="400" height="62" fill="#FDE68A"/>
+            <ellipse cx="200" cy="168" rx="68" ry="38" fill="#FB923C"/>
+            <circle cx="155" cy="115" r="40" fill="#FB923C"/>
+            <polygon points="122,95 130,62 152,82" fill="#FB923C"/>
+            <polygon points="188,95 180,62 158,82" fill="#FB923C"/>
+            <polygon points="128,90 133,72 145,83" fill="#FDA4AF"/>
+            <polygon points="182,90 177,72 165,83" fill="#FDA4AF"/>
+            <path d="M138,112 Q144,106 150,112" stroke="#1E293B" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+            <path d="M160,112 Q166,106 172,112" stroke="#1E293B" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+            <polygon points="151,120 159,120 155,126" fill="#F43F5E"/>
+            <path d="M148,129 Q155,135 162,129" stroke="#1E293B" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+            <path d="M262,162 Q298,130 282,102" stroke="#EA580C" stroke-width="14" fill="none" stroke-linecap="round"/>
+            <text x="220" y="75" font-family="Fredoka" font-size="24" fill="#A855F7">Zzz...</text>
+          </svg>`,
+        pato: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#E0F2FE"/>
+            <rect x="0" y="150" width="400" height="90" fill="#38BDF8"/>
+            <path d="M20,175 Q60,165 100,175 T180,175 T260,175 T340,175 T400,175" stroke="#BAE6FD" stroke-width="5" fill="none"/>
+            <g class="animate-float">
+              <ellipse cx="205" cy="148" rx="58" ry="34" fill="#FACC15"/>
+              <circle cx="162" cy="100" r="30" fill="#FACC15"/>
+              <ellipse cx="132" cy="105" rx="18" ry="9" fill="#F97316"/>
+              <circle cx="155" cy="94" r="5" fill="#1E293B"/>
+              <circle cx="157" cy="92" r="1.8" fill="#FFFFFF"/>
+              <path d="M192,145 Q218,128 242,148 Q218,162 192,145" fill="#EAB308"/>
+            </g>
+            <circle cx="330" cy="52" r="24" fill="#FDE047"/>
+          </svg>`,
+        princesa: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <defs><linearGradient id="pkSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FCE7F3"/><stop offset="100%" stop-color="#E0E7FF"/></linearGradient></defs>
+            <rect width="400" height="240" rx="24" fill="url(#pkSky)"/>
+            <rect x="0" y="182" width="400" height="58" fill="#86EFAC"/>
+            <!-- Castelo ao fundo -->
+            <rect x="245" y="95" width="90" height="90" fill="#DDD6FE" stroke="#8B5CF6" stroke-width="3"/>
+            <rect x="235" y="70" width="28" height="115" fill="#C4B5FD" stroke="#8B5CF6" stroke-width="3"/>
+            <rect x="317" y="70" width="28" height="115" fill="#C4B5FD" stroke="#8B5CF6" stroke-width="3"/>
+            <polygon points="231,72 249,38 267,72" fill="#EC4899"/>
+            <polygon points="313,72 331,38 349,72" fill="#EC4899"/>
+            <polygon points="270,95 290,52 310,95" fill="#F472B6"/>
+            <path d="M276,185 L276,148 A14,14 0 0,1 304,148 L304,185 Z" fill="#7C3AED"/>
+            <!-- Princesa -->
+            <g class="animate-float">
+              <path d="M115,195 L145,120 L175,195 Z" fill="#F472B6" stroke="#DB2777" stroke-width="3"/>
+              <circle cx="145" cy="92" r="26" fill="#FDE68A"/>
+              <path d="M119,88 Q145,56 171,88" fill="#92400E"/>
+              <polygon points="130,68 136,52 145,62 154,52 160,68" fill="#FACC15" stroke="#CA8A04" stroke-width="2"/>
+              <circle cx="136" cy="92" r="3.5" fill="#1E293B"/>
+              <circle cx="154" cy="92" r="3.5" fill="#1E293B"/>
+              <path d="M137,103 Q145,110 153,103" stroke="#E11D48" stroke-width="3" fill="none" stroke-linecap="round"/>
+            </g>
+            <text x="55" y="60" font-size="24">✨</text>
+            <text x="195" y="55" font-size="22">⭐</text>
+          </svg>`,
+        jardim: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#DCFCE7"/>
+            <rect x="0" y="0" width="400" height="145" fill="#BAE6FD"/>
+            <circle cx="330" cy="48" r="24" fill="#FDE047"/>
+            <!-- Flores -->
+            <g transform="translate(85,155)">
+              <rect x="-3" y="0" width="6" height="45" fill="#16A34A"/>
+              <circle cx="0" cy="-14" r="10" fill="#FB7185"/><circle cx="14" cy="0" r="10" fill="#FB7185"/>
+              <circle cx="0" cy="14" r="10" fill="#FB7185"/><circle cx="-14" cy="0" r="10" fill="#FB7185"/>
+              <circle cx="0" cy="0" r="9" fill="#FDE047"/>
+            </g>
+            <g transform="translate(200,160)">
+              <rect x="-3" y="0" width="6" height="42" fill="#16A34A"/>
+              <circle cx="0" cy="-14" r="10" fill="#A855F7"/><circle cx="14" cy="0" r="10" fill="#A855F7"/>
+              <circle cx="0" cy="14" r="10" fill="#A855F7"/><circle cx="-14" cy="0" r="10" fill="#A855F7"/>
+              <circle cx="0" cy="0" r="9" fill="#FDE047"/>
+            </g>
+            <g transform="translate(310,155)">
+              <rect x="-3" y="0" width="6" height="45" fill="#16A34A"/>
+              <circle cx="0" cy="-14" r="10" fill="#38BDF8"/><circle cx="14" cy="0" r="10" fill="#38BDF8"/>
+              <circle cx="0" cy="14" r="10" fill="#38BDF8"/><circle cx="-14" cy="0" r="10" fill="#38BDF8"/>
+              <circle cx="0" cy="0" r="9" fill="#FDE047"/>
+            </g>
+            <text x="140" y="95" font-size="34" class="animate-float">🦋</text>
+            <text x="245" y="85" font-size="28">🐝</text>
+          </svg>`,
+        dino: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#ECFCCB"/>
+            <rect x="0" y="176" width="400" height="64" fill="#84CC16"/>
+            <circle cx="70" cy="52" r="24" fill="#FDE047"/>
+            <!-- Dinossauro simpático -->
+            <g class="animate-float">
+              <ellipse cx="205" cy="148" rx="58" ry="38" fill="#22C55E"/>
+              <path d="M162,135 Q150,80 185,72 Q215,68 212,102 Q208,118 188,125" fill="#22C55E"/>
+              <path d="M256,154 Q298,150 315,126" stroke="#22C55E" stroke-width="18" fill="none" stroke-linecap="round"/>
+              <rect x="170" y="172" width="18" height="28" rx="6" fill="#16A34A"/>
+              <rect x="220" y="172" width="18" height="28" rx="6" fill="#16A34A"/>
+              <circle cx="182" cy="86" r="5" fill="#1E293B"/>
+              <circle cx="184" cy="84" r="1.8" fill="#FFFFFF"/>
+              <path d="M170,100 Q182,108 194,100" stroke="#14532D" stroke-width="3" fill="none" stroke-linecap="round"/>
+              <circle cx="200" cy="140" r="8" fill="#86EFAC"/>
+              <circle cx="222" cy="150" r="6" fill="#86EFAC"/>
+            </g>
+            <text x="315" y="85" font-size="32">🌴</text>
+          </svg>`,
+        robo: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#E0E7FF"/>
+            <rect x="0" y="182" width="400" height="58" fill="#C7D2FE"/>
+            <g class="animate-float">
+              <line x1="200" y1="42" x2="200" y2="62" stroke="#6366F1" stroke-width="5"/>
+              <circle cx="200" cy="36" r="8" fill="#F43F5E"/>
+              <rect x="155" y="62" width="90" height="62" rx="16" fill="#60A5FA" stroke="#2563EB" stroke-width="4"/>
+              <circle cx="180" cy="88" r="10" fill="#FEF08A"/>
+              <circle cx="220" cy="88" r="10" fill="#FEF08A"/>
+              <circle cx="180" cy="88" r="4" fill="#1E293B"/>
+              <circle cx="220" cy="88" r="4" fill="#1E293B"/>
+              <rect x="180" y="106" width="40" height="8" rx="4" fill="#FFFFFF"/>
+              <rect x="148" y="130" width="104" height="62" rx="14" fill="#818CF8" stroke="#4F46E5" stroke-width="4"/>
+              <circle cx="200" cy="160" r="14" fill="#34D399"/>
+              <rect x="122" y="140" width="22" height="12" rx="6" fill="#60A5FA"/>
+              <rect x="256" y="140" width="22" height="12" rx="6" fill="#60A5FA"/>
+            </g>
+            <text x="65" y="75" font-size="26">⚙️</text>
+            <text x="310" y="75" font-size="26">⭐</text>
+          </svg>`,
+        espaco: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#1E1B4B"/>
+            <circle cx="70" cy="50" r="3" fill="#FEF08A"/><circle cx="130" cy="35" r="2" fill="#FFFFFF"/>
+            <circle cx="310" cy="60" r="3" fill="#FEF08A"/><circle cx="350" cy="140" r="2.5" fill="#FFFFFF"/>
+            <circle cx="80" cy="175" r="26" fill="#F59E0B"/>
+            <ellipse cx="80" cy="175" rx="42" ry="10" fill="none" stroke="#FDE047" stroke-width="4"/>
+            <circle cx="325" cy="58" r="22" fill="#E2E8F0"/>
+            <g class="animate-float">
+              <path d="M200,45 Q232,85 224,148 L176,148 Q168,85 200,45 Z" fill="#F8FAFC" stroke="#94A3B8" stroke-width="3"/>
+              <path d="M200,45 Q214,65 218,82 L182,82 Q186,65 200,45 Z" fill="#FB7185"/>
+              <circle cx="200" cy="108" r="14" fill="#38BDF8" stroke="#0284C7" stroke-width="3"/>
+              <polygon points="176,128 154,158 178,148" fill="#FB7185"/>
+              <polygon points="224,128 246,158 222,148" fill="#FB7185"/>
+              <polygon points="186,152 200,192 214,152" fill="#FACC15"/>
+            </g>
+          </svg>`,
+        floresta: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#BAE6FD"/>
+            <rect x="0" y="165" width="400" height="75" fill="#4ADE80"/>
+            <rect x="65" y="120" width="18" height="65" fill="#92400E"/>
+            <circle cx="74" cy="105" r="38" fill="#16A34A"/>
+            <rect x="310" y="115" width="20" height="70" fill="#92400E"/>
+            <circle cx="320" cy="100" r="42" fill="#15803D"/>
+            <circle cx="200" cy="55" r="24" fill="#FDE047"/>
+            <text x="155" y="175" font-size="52" class="animate-float">🦊</text>
+            <text x="235" y="178" font-size="42">🐰</text>
+          </svg>`,
+        mar: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#7DD3FC"/>
+            <rect x="0" y="115" width="400" height="125" fill="#0284C7"/>
+            <path d="M0,118 Q50,104 100,118 T200,118 T300,118 T400,118" stroke="#E0F2FE" stroke-width="6" fill="none"/>
+            <circle cx="330" cy="48" r="24" fill="#FDE047"/>
+            <text x="135" y="185" font-size="52" class="animate-float">🐳</text>
+            <text x="245" y="198" font-size="36">🐠</text>
+            <text x="70" y="205" font-size="32">🦀</text>
+          </svg>`,
+        brinquedos: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#FEF3C7"/>
+            <rect x="0" y="178" width="400" height="62" fill="#FDBA74"/>
+            <text x="85" y="160" font-size="60" class="animate-float">🧸</text>
+            <text x="180" y="165" font-size="56">🚂</text>
+            <text x="275" y="158" font-size="54">🎈</text>
+          </svg>`,
+        amigos: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#FCE7F3"/>
+            <rect x="0" y="172" width="400" height="68" fill="#86EFAC"/>
+            <circle cx="335" cy="48" r="22" fill="#FDE047"/>
+            <text x="80" y="165" font-size="58" class="animate-float">👧🏽</text>
+            <text x="172" y="165" font-size="58">👦🏻</text>
+            <text x="262" y="165" font-size="52">🐶</text>
+            <text x="190" y="80" font-size="28">🌈</text>
+          </svg>`,
+        mala: `
+          <svg viewBox="0 0 400 240" class="w-full h-full">
+            <rect width="400" height="240" rx="24" fill="#EDE9FE"/>
+            <rect x="0" y="180" width="400" height="60" fill="#DDD6FE"/>
+            <g class="animate-float">
+              <path d="M168,85 L168,68 Q168,58 178,58 L222,58 Q232,58 232,68 L232,85" fill="none" stroke="#6D28D9" stroke-width="8"/>
+              <rect x="115" y="85" width="170" height="105" rx="18" fill="#F472B6" stroke="#BE185D" stroke-width="4"/>
+              <rect x="148" y="85" width="16" height="105" fill="#FDE047"/>
+              <rect x="236" y="85" width="16" height="105" fill="#FDE047"/>
+              <circle cx="200" cy="138" r="18" fill="#FFFFFF"/>
+              <text x="188" y="146" font-size="22">✈️</text>
+            </g>
+          </svg>`
+      };
+      return scenes[sceneKey] || scenes.casa;
+    }
+
+    /* =========================================================================
+       4. BIBLIOTECA INICIAL COM 20 HISTÓRIAS DISTRIBUÍDAS NOS 4 NÍVEIS
+       ========================================================================= */
+    const LEVELS = [
+      { id: 1, name: 'Nível 1 — Palavras', short: 'Palavras', color: 'from-emerald-400 to-teal-500', badgeBg: 'bg-emerald-100 text-emerald-800', desc: 'Reconhecimento e leitura de palavras simples com ilustrações.' },
+      { id: 2, name: 'Nível 2 — Frases Curtas', short: 'Frases Curtas', color: 'from-sky-400 to-blue-500', badgeBg: 'bg-sky-100 text-sky-800', desc: 'Leitura de pequenas frases contextualizadas do cotidiano.' },
+      { id: 3, name: 'Nível 3 — Pequenas Histórias', short: 'Pequenas Histórias', color: 'from-violet-400 to-purple-500', badgeBg: 'bg-violet-100 text-violet-800', desc: 'Histórias ilustradas em páginas para desenvolver fluência inicial.' },
+      { id: 4, name: 'Nível 4 — Histórias Maiores', short: 'Histórias Maiores', color: 'from-rose-400 to-orange-400', badgeBg: 'bg-rose-100 text-rose-800', desc: 'Narrativas ricas para autonomia, vocabulário e compreensão textual.' }
+    ];
+
+    const STORY_LIBRARY = [
+      // ===================== NÍVEL 1 — PALAVRAS (5 livros) =====================
+      {
+        id: 'n1-1', level: 1, title: 'Minha Casa e Brinquedos', coverScene: 'casa', icon: '🏠',
+        characters: ['Casa', 'Bola', 'Mala'],
+        goal: 'Reconhecer palavras dissílabas simples (CV-CV).',
+        keywords: ['casa', 'bola', 'mala', 'boneca'],
+        pages: [
+          { text: 'CASA', scene: 'casa' },
+          { text: 'BOLA', scene: 'bola' },
+          { text: 'MALA', scene: 'mala' },
+          { text: 'BONECA', scene: 'brinquedos' }
+        ]
+      },
+      {
+        id: 'n1-2', level: 1, title: 'Animais Amigos', coverScene: 'gato', icon: '🐱',
+        characters: ['Gato', 'Pato', 'Sapo'],
+        goal: 'Ler nomes de animais com sílabas canônicas.',
+        keywords: ['gato', 'pato', 'sapo', 'lobo'],
+        pages: [
+          { text: 'GATO', scene: 'gato' },
+          { text: 'PATO', scene: 'pato' },
+          { text: 'SAPO', scene: 'jardim' },
+          { text: 'LOBO', scene: 'floresta' }
+        ]
+      },
+      {
+        id: 'n1-3', level: 1, title: 'Céu e Natureza', coverScene: 'jardim', icon: '🌻',
+        characters: ['Sol', 'Lua', 'Flor'],
+        goal: 'Identificar palavras curtas sobre a natureza.',
+        keywords: ['sol', 'lua', 'flor', 'mar'],
+        pages: [
+          { text: 'SOL', scene: 'jardim' },
+          { text: 'LUA', scene: 'espaco' },
+          { text: 'FLOR', scene: 'jardim' },
+          { text: 'MAR', scene: 'mar' }
+        ]
+      },
+      {
+        id: 'n1-4', level: 1, title: 'Mundo Fantástico', coverScene: 'robo', icon: '🤖',
+        characters: ['Robô', 'Dino', 'Fada'],
+        goal: 'Ampliar vocabulário lúdico com palavras simples.',
+        keywords: ['robo', 'dino', 'fada', 'nave'],
+        pages: [
+          { text: 'ROBÔ', scene: 'robo' },
+          { text: 'DINO', scene: 'dino' },
+          { text: 'FADA', scene: 'princesa' },
+          { text: 'NAVE', scene: 'espaco' }
+        ]
+      },
+      {
+        id: 'n1-5', level: 1, title: 'Hora de Brincar', coverScene: 'brinquedos', icon: '🎈',
+        characters: ['Urso', 'Trem', 'Pipa'],
+        goal: 'Praticar leitura de palavras com encontros simples.',
+        keywords: ['urso', 'trem', 'pipa', 'dado'],
+        pages: [
+          { text: 'URSO', scene: 'brinquedos' },
+          { text: 'TREM', scene: 'brinquedos' },
+          { text: 'PIPA', scene: 'amigos' },
+          { text: 'DADO', scene: 'bola' }
+        ]
+      },
+
+      // ===================== NÍVEL 2 — FRASES CURTAS (5 livros) =====================
+      {
+        id: 'n2-1', level: 2, title: 'O Dia dos Bichinhos', coverScene: 'gato', icon: '🐾',
+        characters: ['Gato', 'Pato'],
+        goal: 'Ler frases curtas com sujeito e verbo.',
+        keywords: ['gato', 'dorme', 'pato', 'nada'],
+        pages: [
+          { text: 'O gato dorme.', scene: 'gato' },
+          { text: 'O pato nada.', scene: 'pato' },
+          { text: 'A bola é azul.', scene: 'bola' },
+          { text: 'A menina pula.', scene: 'amigos' }
+        ]
+      },
+      {
+        id: 'n2-2', level: 2, title: 'Passeio no Jardim', coverScene: 'jardim', icon: '🦋',
+        characters: ['Borboleta', 'Flor'],
+        goal: 'Compreender frases curtas descritivas.',
+        keywords: ['sol', 'brilha', 'flor', 'linda'],
+        pages: [
+          { text: 'O sol brilha.', scene: 'jardim' },
+          { text: 'A flor é linda.', scene: 'jardim' },
+          { text: 'A casa é amarela.', scene: 'casa' },
+          { text: 'O jardim é verde.', scene: 'jardim' }
+        ]
+      },
+      {
+        id: 'n2-3', level: 2, title: 'O Robô Amigo', coverScene: 'robo', icon: '⚡',
+        characters: ['Robô Bip'],
+        goal: 'Praticar entonação em frases simples.',
+        keywords: ['robo', 'anda', 'luz', 'pisca'],
+        pages: [
+          { text: 'O robô anda.', scene: 'robo' },
+          { text: 'A luz pisca.', scene: 'robo' },
+          { text: 'Ele gosta de dançar.', scene: 'robo' },
+          { text: 'O robô é meu amigo.', scene: 'robo' }
+        ]
+      },
+      {
+        id: 'n2-4', level: 2, title: 'Viagem na Mala', coverScene: 'mala', icon: '🧳',
+        characters: ['Mala', 'Menino'],
+        goal: 'Ler pequenas estruturas com artigos e adjetivos.',
+        keywords: ['mala', 'rosa', 'navio', 'mar'],
+        pages: [
+          { text: 'A mala é rosa.', scene: 'mala' },
+          { text: 'O mar é azul.', scene: 'mar' },
+          { text: 'O peixe nada feliz.', scene: 'mar' },
+          { text: 'Vamos viajar juntos!', scene: 'mala' }
+        ]
+      },
+      {
+        id: 'n2-5', level: 2, title: 'Dino Brincalhão', coverScene: 'dino', icon: '🦕',
+        characters: ['Dino Verde'],
+        goal: 'Desenvolver ritmo de leitura em frases curtas.',
+        keywords: ['dino', 'verde', 'corre', 'feliz'],
+        pages: [
+          { text: 'O dino é verde.', scene: 'dino' },
+          { text: 'O dino corre muito.', scene: 'dino' },
+          { text: 'Ele come folhas.', scene: 'dino' },
+          { text: 'O dino sorri feliz!', scene: 'dino' }
+        ]
+      },
+
+      // ===================== NÍVEL 3 — PEQUENAS HISTÓRIAS (5 livros) =====================
+      {
+        id: 'n3-1', level: 3, title: 'A Princesa do Castelo', coverScene: 'princesa', icon: '👑',
+        characters: ['Princesa Clara'],
+        goal: 'Desenvolver fluência narrativa em primeira pessoa.',
+        keywords: ['princesa', 'castelo', 'jardim', 'amigos'],
+        pages: [
+          { text: 'Olá, sou uma princesa!', scene: 'princesa' },
+          { text: 'Moro em um castelo.', scene: 'princesa' },
+          { text: 'Tenho um lindo jardim.', scene: 'jardim' },
+          { text: 'Gosto de brincar com meus amigos.', scene: 'amigos' }
+        ]
+      },
+      {
+        id: 'n3-2', level: 3, title: 'Bip, o Robô Curioso', coverScene: 'robo', icon: '🤖',
+        characters: ['Bip', 'Estrelas'],
+        goal: 'Ler sequência de ações com fluência inicial.',
+        keywords: ['curioso', 'estrelas', 'foguete', 'espaco'],
+        pages: [
+          { text: 'Bip é um robô muito curioso.', scene: 'robo' },
+          { text: 'Ele adora olhar para as estrelas.', scene: 'espaco' },
+          { text: 'Um dia, Bip subiu em um foguete.', scene: 'espaco' },
+          { text: 'E acenou lá do espaço para nós!', scene: 'espaco' }
+        ]
+      },
+      {
+        id: 'n3-3', level: 3, title: 'A Aventura do Pato Lino', coverScene: 'pato', icon: '🦆',
+        characters: ['Pato Lino', 'Peixinho'],
+        goal: 'Desenvolver compreensão de início, meio e fim.',
+        keywords: ['lago', 'nadava', 'peixe', 'amigos'],
+        pages: [
+          { text: 'Lino era um pato muito alegre.', scene: 'pato' },
+          { text: 'Todo dia ele nadava no lago azul.', scene: 'pato' },
+          { text: 'Na água, ele encontrou um peixe dourado.', scene: 'mar' },
+          { text: 'Os dois viraram grandes amigos!', scene: 'mar' }
+        ]
+      },
+      {
+        id: 'n3-4', level: 3, title: 'O Segredo da Floresta', coverScene: 'floresta', icon: '🦊',
+        characters: ['Raposa Nina', 'Coelho'],
+        goal: 'Ler diálogos simples e ações em sequência.',
+        keywords: ['raposa', 'floresta', 'coelho', 'tesouro'],
+        pages: [
+          { text: 'Nina passeava pela floresta encantada.', scene: 'floresta' },
+          { text: 'Ela encontrou um coelho pulando rápido.', scene: 'floresta' },
+          { text: 'Juntos, acharam flores coloridas no caminho.', scene: 'jardim' },
+          { text: 'A amizade era o maior tesouro dali.', scene: 'floresta' }
+        ]
+      },
+      {
+        id: 'n3-5', level: 3, title: 'O Dinossauro Cantor', coverScene: 'dino', icon: '🎵',
+        characters: ['Tito, o Dino'],
+        goal: 'Praticar expressividade e pontuação exclamativa.',
+        keywords: ['dinossauro', 'cantar', 'musica', 'alegria'],
+        pages: [
+          { text: 'Tito era um dinossauro que amava cantar.', scene: 'dino' },
+          { text: 'Sua música acordava os pássaros cedo.', scene: 'jardim' },
+          { text: 'Todos os bichos batiam palmas para ele.', scene: 'floresta' },
+          { text: 'Cantar trazia muita alegria para todos!', scene: 'dino' }
+        ]
+      },
+
+      // ===================== NÍVEL 4 — HISTÓRIAS MAIORES (5 livros) =====================
+      {
+        id: 'n4-1', level: 4, title: 'A Viagem da Baleia Azul', coverScene: 'mar', icon: '🐳',
+        characters: ['Baleia Luna', 'Caranguejo'],
+        goal: 'Desenvolver fluência em frases compostas e vocabulário rico.',
+        keywords: ['oceano', 'baleia', 'ondas', 'musica'],
+        pages: [
+          { text: 'No fundo do oceano azul, vivia uma baleia chamada Luna que adorava viajar.', scene: 'mar' },
+          { text: 'Ela nadava sobre as ondas calmas enquanto cantava canções bem suaves.', scene: 'mar' },
+          { text: 'Um pequeno caranguejo ouviu a melodia e convidou os peixes para dançar.', scene: 'mar' },
+          { text: 'Assim, Luna descobriu que sua voz podia unir todos os amigos do mar.', scene: 'mar' }
+        ]
+      },
+      {
+        id: 'n4-2', level: 4, title: 'O Foguete de Papelão', coverScene: 'espaco', icon: '🚀',
+        characters: ['Léo', 'Sofia'],
+        goal: 'Estimular leitura autônoma e imaginação narrativa.',
+        keywords: ['foguete', 'planetas', 'imaginacao', 'aventura'],
+        pages: [
+          { text: 'Léo e Sofia construíram um grande foguete usando caixas de papelão e tintas.', scene: 'brinquedos' },
+          { text: 'Quando fecharam os olhos, a sala virou um céu cheio de estrelas brilhantes.', scene: 'espaco' },
+          { text: 'Eles passaram perto da lua e acenaram para um planeta com anéis dourados.', scene: 'espaco' },
+          { text: 'Com a imaginação, qualquer tarde em casa vira uma aventura inesquecível!', scene: 'amigos' }
+        ]
+      },
+      {
+        id: 'n4-3', level: 4, title: 'O Mistério do Jardim Real', coverScene: 'princesa', icon: '🌸',
+        characters: ['Princesa Clara', 'Borboleta Dourada'],
+        goal: 'Trabalhar compreensão textual e conectivos narrativos.',
+        keywords: ['castelo', 'borboleta', 'sementes', 'primavera'],
+        pages: [
+          { text: 'Certa manhã, a princesa percebeu que uma borboleta dourada visitava seu castelo.', scene: 'princesa' },
+          { text: 'Ela seguiu a borboleta até um cantinho escondido atrás das árvores antigas.', scene: 'floresta' },
+          { text: 'Lá estavam pequenas sementes mágicas esperando água e carinho para crescer.', scene: 'jardim' },
+          { text: 'Na primavera seguinte, o jardim ficou mais colorido e perfumado do que nunca.', scene: 'jardim' }
+        ]
+      },
+      {
+        id: 'n4-4', level: 4, title: 'A Oficina do Robô Inventor', coverScene: 'robo', icon: '🔧',
+        characters: ['Robô Zé', 'Gato Mingau'],
+        goal: 'Desenvolver leitura contínua com vocabulário técnico lúdico.',
+        keywords: ['inventor', 'engrenagens', 'bicicleta', 'ajudar'],
+        pages: [
+          { text: 'O robô Zé tinha uma oficina cheia de molas, botões coloridos e engrenagens.', scene: 'robo' },
+          { text: 'Seu melhor ajudante era o gato Mingau, que sempre encontrava as peças perdidas.', scene: 'gato' },
+          { text: 'Juntos, eles criaram uma bicicleta voadora para entregar cartas aos vizinhos.', scene: 'casa' },
+          { text: 'Zé aprendeu que inventar coisas novas é ainda melhor quando temos companhia.', scene: 'robo' }
+        ]
+      },
+      {
+        id: 'n4-5', level: 4, title: 'O Piquenique dos Amigos', coverScene: 'amigos', icon: '🧺',
+        characters: ['Turma do Parque'],
+        goal: 'Consolidar fluência, ritmo e leitura de textos maiores.',
+        keywords: ['piquenique', 'frutas', 'historias', 'amizade'],
+        pages: [
+          { text: 'No sábado de sol, os amigos arrumaram uma cesta cheia de frutas frescas e suco.', scene: 'amigos' },
+          { text: 'Eles estenderam uma toalha colorida debaixo da árvore mais alta do parque.', scene: 'floresta' },
+          { text: 'Depois do lanche, cada criança leu uma página de seu livro favorito em voz alta.', scene: 'casa' },
+          { text: 'Todos voltaram para casa felizes, já planejando a próxima tarde de leitura!', scene: 'amigos' }
+        ]
+      }
+    ];
+
+    /* =========================================================================
+       5. RECOMPENSAS, MEDALHAS E AVATARES
+       ========================================================================= */
+    const AVATARS = ['🦁', '🦄', '🦊', '🐼', '🐸', '🤖', '👑', '🦕'];
+
+    const MEDALS = [
+      { id: 'first_book', icon: '🌟', title: 'Primeira História', desc: 'Concluiu o primeiro livro digital!', check: c => c.completedBooks.length >= 1 },
+      { id: 'five_books', icon: '📚', title: 'Explorador de Livros', desc: 'Concluiu 5 histórias diferentes!', check: c => c.completedBooks.length >= 5 },
+      { id: 'star_collector', icon: '✨', title: 'Chuva de Estrelas', desc: 'Conquistou 15 estrelas de leitura!', check: c => c.stars >= 15 },
+      { id: 'word_master', icon: '🏆', title: 'Amigo das Palavras', desc: 'Consolidou 15 palavras lidas!', check: c => Object.keys(c.consolidatedWords || {}).length >= 15 },
+      { id: 'persistent', icon: '💪', title: 'Leitor Corajoso', desc: 'Tentou novamente e não desistiu!', check: c => (c.retriesSucceeded || 0) >= 1 },
+      { id: 'level_up', icon: '🚀', title: 'Subiu de Nível', desc: 'Avançou para um novo nível de leitura!', check: c => c.level >= 2 }
+    ];
+
+    /* =========================================================================
+       6. ESTADO DA APLICAÇÃO E PERSISTÊNCIA (LOCALSTORAGE / ARQUITETURA MODULAR)
+       ========================================================================= */
+    const STORAGE_KEY = 'lemagico_platform_v1';
+
+    function getDefaultData() {
+      return {
+        guardian: {
+          registered: true,
+          name: 'Ana Silva',
+          email: 'ana.responsavel@exemplo.com',
+          pin: '1234',
+          lgpdConsent: true,
+          lgpdDate: new Date().toLocaleDateString('pt-BR'),
+          storeAudio: false // Política padrão: NUNCA armazenar gravações de áudio
+        },
+        settings: {
+          soundEnabled: true,
+          accessibilityFallback: false,
+          autoAdvance: true,
+          autoVoiceFlow: true,
+          dailyLimitMinutes: 30,
+          restrictToChildLevel: false,
+          micPreAuthorized: false
+        },
+        children: [
+          {
+            id: 'child-1',
+            name: 'Lia',
+            age: 5,
+            avatar: '👑',
+            level: 3,
+            stars: 18,
+            readingMinutes: 26,
+            sessionsCount: 6,
+            retriesSucceeded: 2,
+            completedBooks: ['n1-1', 'n1-2', 'n2-1'],
+            consolidatedWords: { casa: 3, bola: 3, gato: 4, pato: 2, princesa: 2, jardim: 2, castelo: 1, bola: 3, azul: 2 },
+            strugglingWords: { borboleta: 2, foguete: 1 },
+            history: [
+              { date: 'Seg', accuracy: 78, minutes: 5 },
+              { date: 'Ter', accuracy: 82, minutes: 6 },
+              { date: 'Qui', accuracy: 88, minutes: 7 },
+              { date: 'Sáb', accuracy: 92, minutes: 8 }
+            ]
+          },
+          {
+            id: 'child-2',
+            name: 'Theo',
+            age: 7,
+            avatar: '🦕',
+            level: 2,
+            stars: 10,
+            readingMinutes: 14,
+            sessionsCount: 3,
+            retriesSucceeded: 1,
+            completedBooks: ['n1-1', 'n1-4'],
+            consolidatedWords: { casa: 2, robo: 3, dino: 3, nave: 2 },
+            strugglingWords: { brilha: 2, floresta: 1 },
+            history: [
+              { date: 'Qua', accuracy: 75, minutes: 6 },
+              { date: 'Sex', accuracy: 85, minutes: 8 }
+            ]
+          }
+        ]
+      };
+    }
+
+    let AppData = loadAppData();
+
+    function loadAppData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return getDefaultData();
+        const parsed = JSON.parse(raw);
+        const defaults = getDefaultData();
+        parsed.settings = { ...defaults.settings, ...(parsed.settings || {}) };
+        return parsed;
+      } catch (e) {
+        return getDefaultData();
+      }
+    }
+
+    function saveAppData() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(AppData));
+      } catch (e) {
+        console.warn('Falha ao salvar no localStorage:', e);
+      }
+    }
+
+    // Estado volátil de navegação e sessão de leitura
+    const UI = {
+      screen: 'home', // home, about, guardian_auth, child_select, levels, library, reader, book_complete, rewards, parent_dashboard, parent_report, parent_add_child, privacy
+      activeChildId: 'child-1',
+      parentAuthenticated: false,
+      selectedLevelFilter: 'all',
+      reportChildId: 'child-1',
+      // Estado do Livro Digital Interativo
+      reading: {
+        book: null,
+        pageIndex: 0,
+        isListening: false,
+        transcript: '',
+        lastEval: null,
+        matchedIndices: [],
+        attemptsOnPage: 0,
+        silentRetries: 0,
+        pageStartTime: null,
+        bookStartTime: null,
+        recognition: null,
+        speechSupported: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
+        micError: null,
+        earnedStarsInBook: 0,
+        showAccessibilityHelper: false,
+        guideMood: 'idle',
+        guideMessage: 'Vamos ler juntos?',
+        flowToken: 0
+      }
+    };
+
+    function getActiveChild() {
+      return AppData.children.find(c => c.id === UI.activeChildId) || AppData.children[0] || null;
+    }
+
+    /* =========================================================================
+       7. INTELIGÊNCIA ARTIFICIAL PEDAGÓGICA (PROGRESSÃO ADAPTATIVA)
+       ========================================================================= */
+    const PedagogicalAI = {
+      /**
+       * Registra o resultado da leitura de uma página, atualizando palavras
+       * consolidadas e palavras que ainda precisam de prática acolhedora.
+       */
+      recordPageResult(child, evaluation, hadPreviousAttempt) {
+        if (!child || !evaluation) return;
+        child.consolidatedWords = child.consolidatedWords || {};
+        child.strugglingWords = child.strugglingWords || {};
+
+        (evaluation.matchedWords || []).forEach(word => {
+          if (!word || word.length <= 2) return;
+          child.consolidatedWords[word] = (child.consolidatedWords[word] || 0) + 1;
+          if (child.strugglingWords[word]) {
+            child.strugglingWords[word] -= 1;
+            if (child.strugglingWords[word] <= 0) {
+              delete child.strugglingWords[word];
+            }
+          }
+        });
+
+        (evaluation.missingWords || []).forEach(word => {
+          if (!word || word.length <= 2) return;
+          child.strugglingWords[word] = (child.strugglingWords[word] || 0) + 1;
+        });
+
+        if (evaluation.passed && hadPreviousAttempt) {
+          child.retriesSucceeded = (child.retriesSucceeded || 0) + 1;
+        }
+        saveAppData();
+      },
+
+      /**
+       * Atualiza histórico, estrelas, tempo de leitura e verifica evolução automática de nível.
+       */
+      completeBook(child, book, elapsedMinutes, earnedStars) {
+        if (!child || !book) return { leveledUp: false };
+        child.stars = (child.stars || 0) + earnedStars;
+        child.readingMinutes = (child.readingMinutes || 0) + Math.max(1, elapsedMinutes || 1);
+        child.sessionsCount = (child.sessionsCount || 0) + 1;
+
+        if (!book.isAdaptivePractice && !child.completedBooks.includes(book.id)) {
+          child.completedBooks.push(book.id);
+        }
+
+        const todayLabel = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][new Date().getDay()];
+        child.history = child.history || [];
+        child.history.push({
+          date: todayLabel,
+          accuracy: Math.min(100, Math.max(70, Math.round(78 + earnedStars * 4))),
+          minutes: Math.max(1, elapsedMinutes || 2)
+        });
+        if (child.history.length > 7) child.history = child.history.slice(-7);
+
+        // Progressão automática quando conclui 3 ou mais histórias do nível atual
+        let leveledUp = false;
+        const currentLevelBooks = STORY_LIBRARY.filter(b => b.level === child.level);
+        const completedInLevel = currentLevelBooks.filter(b => child.completedBooks.includes(b.id)).length;
+        if (completedInLevel >= 3 && child.level < 4) {
+          child.level += 1;
+          leveledUp = true;
+        }
+
+        saveAppData();
+        return { leveledUp };
+      },
+
+      /**
+       * Sugere o próximo livro ideal conforme nível atual e livros ainda não concluídos.
+       */
+      getRecommendedBook(child) {
+        if (!child) return STORY_LIBRARY[0];
+        const sameLevelUnread = STORY_LIBRARY.find(
+          b => b.level === child.level && !child.completedBooks.includes(b.id)
+        );
+        if (sameLevelUnread) return sameLevelUnread;
+        const anyUnread = STORY_LIBRARY.find(b => !child.completedBooks.includes(b.id));
+        return anyUnread || STORY_LIBRARY[0];
+      },
+
+      /**
+       * Gera dinamicamente um livro de Treino Mágico com palavras que a criança
+       * teve dificuldade recentemente.
+       */
+      buildAdaptivePracticeBook(child) {
+        if (!child) return null;
+        const struggling = Object.keys(child.strugglingWords || {});
+        if (struggling.length === 0) return null;
+
+        const scenes = ['jardim', 'espaco', 'robo', 'princesa', 'floresta'];
+        const pages = struggling.slice(0, 4).map((word, idx) => ({
+          text: child.level === 1
+            ? word.toUpperCase()
+            : `Eu consigo ler a palavra ${word}!`,
+          scene: scenes[idx % scenes.length]
+        }));
+
+        return {
+          id: 'adaptive-practice',
+          isAdaptivePractice: true,
+          level: child.level,
+          title: 'Treino Mágico Personalizado',
+          coverScene: 'espaco',
+          icon: '✨',
+          characters: ['Corujinha Lino'],
+          goal: 'Praticar com carinho palavras identificadas pela IA pedagógica.',
+          keywords: struggling.slice(0, 4),
+          pages
+        };
+      }
+    };
+
+    /* =========================================================================
+       8. CONTROLE INTELIGENTE DE VOZ E NAVEGAÇÃO AUTOMÁTICA (WEB SPEECH API)
+       ========================================================================= */
+    function stopListening() {
+      if (UI.reading.recognition) {
+        try { UI.reading.recognition.abort(); } catch (e) {}
+        UI.reading.recognition = null;
+      }
+      UI.reading.isListening = false;
+    }
+
+    /**
+     * Fala uma orientação através do personagem-guia Lino, atualizando expressão e balão,
+     * e opcionalmente inicia o microfone automaticamente após o término da fala (sem eco).
+     */
+    async function guideSpeakAndMaybeListen(message, mood = 'idle', shouldListenAfter = false, token = UI.reading.flowToken) {
+      if (token !== UI.reading.flowToken || UI.screen !== 'reader') return;
+
+      UI.reading.guideMood = mood;
+      UI.reading.guideMessage = message;
+      render();
+
+      await VoiceNarrator.speak(message, 0.94);
+
+      if (token !== UI.reading.flowToken || UI.screen !== 'reader') return;
+
+      if (shouldListenAfter && AppData.settings.autoVoiceFlow && UI.reading.speechSupported && !UI.reading.micError) {
+        await SoundFX.play('ready');
+        setTimeout(() => {
+          if (token === UI.reading.flowToken && UI.screen === 'reader' && !VoiceNarrator.isSpeaking) {
+            startVoiceReading(true);
+          }
+        }, 280);
+      }
+    }
+
+    function startVoiceReading(isAutoTriggered = false) {
+      // Impede iniciar microfone enquanto o personagem ainda está falando
+      if (VoiceNarrator.isSpeaking) {
+        VoiceNarrator.stop();
+      }
+      if (!isAutoTriggered) {
+        SoundFX.play('mic');
+        UI.reading.silentRetries = 0;
+      }
+
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        UI.reading.speechSupported = false;
+        UI.reading.showAccessibilityHelper = true;
+        UI.reading.guideMood = 'encouraging';
+        UI.reading.guideMessage = 'Vamos ouvir a história juntos? Toque no botão verde quando terminar!';
+        VoiceNarrator.speak('Vamos ler juntos! Toque no botão verde quando terminar de ler a frase!');
+        render();
+        return;
+      }
+
+      if (UI.reading.isListening) {
+        stopListening();
+        UI.reading.guideMood = 'idle';
+        UI.reading.guideMessage = 'Toque no microfone quando quiser ler!';
+        render();
+        return;
+      }
+
+      const currentToken = UI.reading.flowToken;
+
+      try {
+        const recognition = new SpeechRec();
+        recognition.lang = 'pt-BR';
+        recognition.interimResults = true;
+        recognition.continuous = false;
+        recognition.maxAlternatives = 4;
+
+        UI.reading.recognition = recognition;
+        UI.reading.isListening = true;
+        UI.reading.transcript = '';
+        UI.reading.micError = null;
+        UI.reading.guideMood = 'listening';
+        UI.reading.guideMessage = 'Estou ouvindo você... Pode ler!';
+        render();
+
+        let finalTranscripts = [];
+        let handledError = false;
+
+        recognition.onresult = (event) => {
+          if (currentToken !== UI.reading.flowToken) return;
+          let interim = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const res = event.results[i];
+            if (res.isFinal) {
+              for (let j = 0; j < res.length; j++) {
+                finalTranscripts.push(res[j].transcript);
+              }
+            } else {
+              interim += res[0].transcript;
+            }
+          }
+          UI.reading.transcript = finalTranscripts[0] || interim;
+          const liveEl = document.getElementById('live-transcript');
+          if (liveEl) liveEl.textContent = UI.reading.transcript ? `"${UI.reading.transcript}"` : 'Ouvindo você...';
+        };
+
+        recognition.onerror = (event) => {
+          if (currentToken !== UI.reading.flowToken) return;
+          UI.reading.isListening = false;
+          handledError = true;
+
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            UI.reading.micError = 'adult_needed';
+            UI.reading.showAccessibilityHelper = true;
+            guideSpeakAndMaybeListen(
+              'Ops! O microfone está descansando. Chame um adulto ou toque no botão verde para continuar!',
+              'encouraging',
+              false,
+              currentToken
+            );
+          } else if (event.error === 'no-speech') {
+            // Situação C — Silêncio (não classifica como erro da criança)
+            UI.reading.silentRetries = (UI.reading.silentRetries || 0) + 1;
+            const shouldRetryAuto = UI.reading.silentRetries <= 2;
+            const msg = shouldRetryAuto
+              ? 'Não consegui ouvir direitinho. Vamos tentar mais uma vez?'
+              : 'Estou aqui esperando você! Toque no microfone grandão quando quiser ler!';
+            guideSpeakAndMaybeListen(msg, 'encouraging', shouldRetryAuto, currentToken);
+          } else if (event.error !== 'aborted') {
+            UI.reading.showAccessibilityHelper = true;
+            guideSpeakAndMaybeListen(
+              'Houve um barulhinho por aqui. Vamos tentar mais uma vez?',
+              'encouraging',
+              false,
+              currentToken
+            );
+          }
+        };
+
+        recognition.onend = () => {
+          if (currentToken !== UI.reading.flowToken) return;
+          UI.reading.isListening = false;
+          if (handledError) return;
+
+          if (finalTranscripts.length === 0 && UI.reading.transcript) {
+            finalTranscripts = [UI.reading.transcript];
+          }
+          if (finalTranscripts.length > 0) {
+            UI.reading.silentRetries = 0;
+            processReadingEvaluation(finalTranscripts);
+          } else {
+            // Silêncio encerrado sem erro explícito
+            UI.reading.silentRetries = (UI.reading.silentRetries || 0) + 1;
+            const shouldRetryAuto = UI.reading.silentRetries <= 2;
+            guideSpeakAndMaybeListen(
+              shouldRetryAuto ? 'Não consegui ouvir direitinho. Vamos tentar mais uma vez?' : 'Quando estiver pronto, toque no microfone para ler!',
+              'encouraging',
+              shouldRetryAuto,
+              currentToken
+            );
+          }
+        };
+
+        recognition.start();
+      } catch (err) {
+        UI.reading.isListening = false;
+        UI.reading.micError = 'adult_needed';
+        UI.reading.showAccessibilityHelper = true;
+        guideSpeakAndMaybeListen(
+          'Vamos usar o botão verde para continuar lendo juntos!',
+          'encouraging',
+          false,
+          currentToken
+        );
+      }
+    }
+
+    async function processReadingEvaluation(transcripts) {
+      const book = UI.reading.book;
+      const page = book.pages[UI.reading.pageIndex];
+      const child = getActiveChild();
+      const token = UI.reading.flowToken;
+
+      const hadPrev = UI.reading.attemptsOnPage > 0;
+      UI.reading.attemptsOnPage += 1;
+
+      // Avalia preservando palavras já pronunciadas com sucesso nesta página
+      const evaluation = SpeechEvaluator.evaluate(
+        page.text,
+        transcripts,
+        book.level,
+        UI.reading.matchedIndices
+      );
+
+      UI.reading.lastEval = evaluation;
+      UI.reading.matchedIndices = evaluation.matchedIndices || [];
+      PedagogicalAI.recordPageResult(child, evaluation, hadPrev);
+
+      if (evaluation.status === 'complete') {
+        // SITUAÇÃO A — Leitura concluída
+        SoundFX.play('success');
+        UI.reading.earnedStarsInBook += 1;
+        const isLastPage = UI.reading.pageIndex >= book.pages.length - 1;
+        const praise = isLastPage
+          ? 'Parabéns! Você leu a história inteirinha! Que orgulho!'
+          : 'Parabéns! Você conseguiu ler tudo! Vamos para a próxima página?';
+
+        await guideSpeakAndMaybeListen(praise, 'happy', false, token);
+
+        if (token === UI.reading.flowToken && UI.screen === 'reader' && AppData.settings.autoAdvance) {
+          setTimeout(() => {
+            if (token === UI.reading.flowToken && UI.screen === 'reader') {
+              goToNextPage();
+            }
+          }, 900);
+        }
+      } else if (evaluation.status === 'partial') {
+        // SITUAÇÃO B — Leitura parcialmente concluída
+        SoundFX.play('encourage');
+        if (UI.reading.attemptsOnPage >= 3) {
+          UI.reading.showAccessibilityHelper = true;
+        }
+        const readPart = evaluation.readPhrase;
+        const remainingPart = evaluation.remainingPhrase;
+        const spokenGuide = readPart
+          ? `Muito bem! Você já leu: ${readPart}. Agora vamos terminar juntos? Tente falar: ${remainingPart}!`
+          : `Quase conseguimos! Vamos tentar falar: ${remainingPart}!`;
+
+        // Orienta por voz e reativa o microfone automaticamente para a criança completar
+        await guideSpeakAndMaybeListen(spokenGuide, 'encouraging', true, token);
+      } else {
+        // SITUAÇÃO C — Leitura não reconhecida (sem constranger a criança)
+        SoundFX.play('encourage');
+        if (UI.reading.attemptsOnPage >= 2) {
+          UI.reading.showAccessibilityHelper = true;
+        }
+        const gentleMessages = [
+          'Não consegui ouvir direitinho. Vamos tentar mais uma vez?',
+          'Eu acredito em você! Vamos ouvir juntos e tentar de novo?'
+        ];
+        const msg = gentleMessages[UI.reading.attemptsOnPage % gentleMessages.length];
+        await guideSpeakAndMaybeListen(msg, 'encouraging', true, token);
+      }
+    }
+
+    /**
+     * Botão de ajuda do personagem-guia: lê em voz alta o trecho que falta ou a frase completa
+     * e depois prepara o microfone para a criança repetir.
+     */
+    async function triggerGuideHelp() {
+      const book = UI.reading.book;
+      if (!book) return;
+      const page = book.pages[UI.reading.pageIndex];
+      const token = ++UI.reading.flowToken;
+      stopListening();
+
+      const remaining = UI.reading.lastEval && UI.reading.lastEval.remainingPhrase
+        ? UI.reading.lastEval.remainingPhrase
+        : page.text;
+
+      const msg = UI.reading.matchedIndices.length > 0 && remaining
+        ? `Vamos ouvir juntos a parte que falta: ${remaining}. Agora é a sua vez!`
+        : `Vamos ouvir juntos: ${page.text}. Agora é a sua vez!`;
+
+      await guideSpeakAndMaybeListen(msg, 'encouraging', true, token);
+    }
+
+    /**
+     * Botão repetir página: limpa destaques parciais e convida a ler novamente.
+     */
+    async function repeatCurrentPage() {
+      const token = ++UI.reading.flowToken;
+      stopListening();
+      UI.reading.matchedIndices = [];
+      UI.reading.lastEval = null;
+      UI.reading.transcript = '';
+      UI.reading.attemptsOnPage = 0;
+      await guideSpeakAndMaybeListen('Vamos ler esta página mais uma vez! Pode começar!', 'idle', true, token);
+    }
+
+    /**
+     * Alternativa de acessibilidade (para falhas de microfone ou navegadores sem ASR)
+     * Nunca bloqueia indefinidamente a criança.
+     */
+    async function completePageAccessibility() {
+      const book = UI.reading.book;
+      const page = book.pages[UI.reading.pageIndex];
+      const child = getActiveChild();
+      const token = ++UI.reading.flowToken;
+
+      const evaluation = SpeechEvaluator.evaluate(page.text, [page.text], book.level);
+      UI.reading.lastEval = { ...evaluation, accessibilityAssisted: true };
+      UI.reading.matchedIndices = evaluation.matchedIndices;
+      PedagogicalAI.recordPageResult(child, evaluation, UI.reading.attemptsOnPage > 0);
+      SoundFX.play('success');
+      UI.reading.earnedStarsInBook += 1;
+
+      await guideSpeakAndMaybeListen('Muito bem! Vamos para a próxima página!', 'happy', false, token);
+      if (token === UI.reading.flowToken && UI.screen === 'reader') {
+        setTimeout(() => {
+          if (token === UI.reading.flowToken && UI.screen === 'reader') goToNextPage();
+        }, 700);
+      }
+    }
+
+    function openBook(book) {
+      stopListening();
+      VoiceNarrator.stop();
+      const newToken = UI.reading.flowToken + 1;
+      UI.reading = {
+        ...UI.reading,
+        book,
+        pageIndex: 0,
+        isListening: false,
+        transcript: '',
+        lastEval: null,
+        matchedIndices: [],
+        attemptsOnPage: 0,
+        silentRetries: 0,
+        bookStartTime: Date.now(),
+        micError: null,
+        earnedStarsInBook: 0,
+        showAccessibilityHelper: AppData.settings.accessibilityFallback || !UI.reading.speechSupported,
+        guideMood: 'excited',
+        guideMessage: `Vamos ler: ${book.title}!`,
+        flowToken: newToken
+      };
+      navigate('reader');
+      SoundFX.play('page');
+
+      // Fluxo automático inicial: personagem apresenta a história e convida a ler a 1ª página
+      setTimeout(() => {
+        if (UI.reading.flowToken === newToken && UI.screen === 'reader') {
+          guideSpeakAndMaybeListen(
+            `Olá! Vamos ler a história: ${book.title}! Olhe a figura e leia em voz alta!`,
+            'idle',
+            true,
+            newToken
+          );
+        }
+      }, 350);
+    }
+
+    function goToNextPage() {
+      stopListening();
+      VoiceNarrator.stop();
+      const book = UI.reading.book;
+      const newToken = ++UI.reading.flowToken;
+
+      if (UI.reading.pageIndex < book.pages.length - 1) {
+        UI.reading.pageIndex += 1;
+        UI.reading.transcript = '';
+        UI.reading.lastEval = null;
+        UI.reading.matchedIndices = [];
+        UI.reading.attemptsOnPage = 0;
+        UI.reading.silentRetries = 0;
+        UI.reading.micError = null;
+        UI.reading.guideMood = 'idle';
+        UI.reading.guideMessage = 'Vamos ler a próxima página!';
+        SoundFX.play('page');
+        render();
+
+        // Convida automaticamente para a nova página e abre o microfone após falar
+        setTimeout(() => {
+          if (UI.reading.flowToken === newToken && UI.screen === 'reader') {
+            guideSpeakAndMaybeListen(
+              'Agora vamos ler esta página! Pode falar!',
+              'idle',
+              true,
+              newToken
+            );
+          }
+        }, 350);
+      } else {
+        // Conclusão da história!
+        const child = getActiveChild();
+        const elapsedMin = Math.round((Date.now() - (UI.reading.bookStartTime || Date.now())) / 60000);
+        const totalStars = Math.max(2, UI.reading.earnedStarsInBook + 1);
+        const result = PedagogicalAI.completeBook(child, book, elapsedMin, totalStars);
+        UI.reading.completionResult = { totalStars, leveledUp: result.leveledUp };
+        SoundFX.play('celebrate');
+        navigate('book_complete');
+        setTimeout(() => {
+          VoiceNarrator.speak(`Parabéns ${child.name}! Você concluiu a história e ganhou ${totalStars} estrelas!`);
+        }, 300);
+      }
+    }
+
+    /* =========================================================================
+       9. UTILITÁRIOS DE INTERFACE (NAVEGAÇÃO, TOASTS E MODAIS)
+       ========================================================================= */
+    function navigate(screenName) {
+      UI.reading.flowToken += 1; // Cancela qualquer fluxo automático da tela anterior
+      stopListening();
+      VoiceNarrator.stop();
+      UI.screen = screenName;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      render();
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-emerald-500 text-white',
+        info: 'bg-sky-500 text-white',
+        warn: 'bg-amber-500 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `${colors[type] || colors.info} px-5 py-3 rounded-2xl shadow-lg font-bold text-center text-sm pointer-events-auto transition-all`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 3000);
+    }
+
+    function openModal(html) {
+      document.getElementById('modal-content').innerHTML = html;
+      document.getElementById('modal-overlay').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.add('hidden');
+    }
+
+    /* =========================================================================
+       10. RENDERIZAÇÃO DA BARRA DE NAVEGAÇÃO SUPERIOR (ÍCONES GRANDES INFANTIS)
+       ========================================================================= */
+    function renderTopNav() {
+      const nav = document.getElementById('top-nav');
+      const child = getActiveChild();
+      const inParentArea = ['parent_dashboard', 'parent_report', 'parent_add_child', 'privacy', 'guardian_auth'].includes(UI.screen);
+
+      nav.innerHTML = `
+        <div class="max-w-5xl mx-auto px-3 sm:px-4 h-20 flex items-center justify-between gap-2">
+          <!-- Botão Casinha (Início) grande e intuitivo -->
+          <button onclick="navigate('home')" class="btn-kid flex items-center gap-2 px-3 py-2 rounded-2xl bg-violet-50 hover:bg-violet-100 border-2 border-violet-200" title="Início">
+            <span class="text-3xl leading-none">🏠</span>
+            <span class="font-kid font-bold text-xl text-violet-700 hidden sm:inline">LêMágico</span>
+          </button>
+
+          <div class="flex items-center gap-2 sm:gap-3">
+            ${!inParentArea && child ? `
+              <button onclick="navigate('library')" class="btn-kid flex flex-col sm:flex-row items-center gap-1 px-3.5 py-2 rounded-2xl border-2 ${UI.screen === 'library' ? 'bg-sky-100 border-sky-400 text-sky-800 shadow-sm' : 'bg-white border-sky-100 text-slate-700 hover:bg-sky-50'}" title="Meus Livros">
+                <span class="text-2xl leading-none">📚</span>
+                <span class="font-kid font-bold text-xs sm:text-sm hidden md:inline">Livros</span>
+              </button>
+              <button onclick="navigate('levels')" class="btn-kid flex flex-col sm:flex-row items-center gap-1 px-3.5 py-2 rounded-2xl border-2 ${UI.screen === 'levels' ? 'bg-emerald-100 border-emerald-400 text-emerald-800 shadow-sm' : 'bg-white border-emerald-100 text-slate-700 hover:bg-emerald-50'}" title="Trilha">
+                <span class="text-2xl leading-none">🗺️</span>
+                <span class="font-kid font-bold text-xs sm:text-sm hidden md:inline">Trilha</span>
+              </button>
+              <button onclick="navigate('rewards')" class="btn-kid flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-900 font-kid font-bold" title="Conquistas e Estrelas">
+                <span class="text-2xl leading-none">⭐</span>
+                <span class="text-base sm:text-lg">${child.stars}</span>
+              </button>
+              <button onclick="navigate('child_select')" class="btn-kid flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-pink-50 border-2 border-pink-200 hover:bg-pink-100" title="Trocar personagem">
+                <span class="text-2xl leading-none">${child.avatar}</span>
+                <span class="font-kid font-bold text-sm text-pink-800 hidden sm:inline pr-1">${child.name}</span>
+              </button>
+            ` : ''}
+
+            <!-- Acesso discreto para Responsáveis (evita que a criança entre por engano) -->
+            <button onclick="${UI.parentAuthenticated ? "navigate('parent_dashboard')" : "navigate('guardian_auth')"}"
+              class="px-3 py-2 rounded-xl text-xs font-bold border ${inParentArea ? 'bg-slate-800 text-white border-slate-800' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}" title="Área dos Responsáveis">
+              🔒 <span class="hidden lg:inline">Adultos</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    /* =========================================================================
+       11. RENDERIZADORES DAS 15 TELAS DA PLATAFORMA
+       ========================================================================= */
+
+    // TELA 1: Tela Inicial
+    function viewHome() {
+      const child = getActiveChild();
+      return `
+        <div class="space-y-8 page-enter">
+          <section class="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-violet-500 via-fuchsia-500 to-rose-400 text-white p-6 sm:p-10 shadow-xl">
+            <div class="grid md:grid-cols-2 gap-6 items-center">
+              <div class="space-y-4">
+                <span class="inline-block px-4 py-1.5 rounded-full bg-white/20 backdrop-blur-sm text-sm font-bold">
+                  ✨ Alfabetização Lúdica • 4 a 8 anos
+                </span>
+                <h1 class="text-3xl sm:text-5xl font-bold leading-tight">
+                  Leia em voz alta e dê vida às histórias!
+                </h1>
+                <p class="text-white/95 text-base sm:text-lg font-semibold">
+                  Um livro digital mágico que ouve a criança, ajuda com carinho e libera novas páginas conforme ela aprende.
+                </p>
+                <div class="flex flex-wrap gap-3 pt-2">
+                  <button onclick="navigate('child_select')" class="btn-kid px-7 py-4 rounded-2xl bg-yellow-300 hover:bg-yellow-200 text-slate-900 font-kid font-bold text-xl shadow-[0_5px_0_#CA8A04]">
+                    🚀 Começar a Ler!
+                  </button>
+                  <button onclick="navigate('about')" class="px-5 py-4 rounded-2xl bg-white/20 hover:bg-white/30 font-bold text-white backdrop-blur-sm">
+                    Como funciona?
+                  </button>
+                </div>
+              </div>
+              <div class="bg-white/15 backdrop-blur-md rounded-3xl p-4 border border-white/25 shadow-lg">
+                <div class="rounded-2xl overflow-hidden bg-white shadow-inner">
+                  ${renderSceneSVG('princesa')}
+                </div>
+                <div class="mt-3 bg-white text-slate-800 rounded-2xl p-3 flex items-center justify-between gap-3">
+                  <span class="font-kid font-bold text-lg text-violet-700">"Olá, sou uma princesa!"</span>
+                  <span class="w-10 h-10 rounded-full bg-rose-500 text-white flex items-center justify-center text-lg shadow">🎤</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Atalhos rápidos -->
+          <section class="grid sm:grid-cols-3 gap-4">
+            <div onclick="navigate('library')" class="cursor-pointer bg-white p-6 rounded-3xl border-2 border-sky-100 shadow-sm hover:shadow-md hover:border-sky-300 transition">
+              <div class="text-4xl mb-2">📚</div>
+              <h3 class="text-xl font-bold text-slate-800">20 Histórias Ilustradas</h3>
+              <p class="text-sm text-slate-500 mt-1">De palavras simples até histórias completas em 4 níveis progressivos.</p>
+            </div>
+            <div onclick="navigate('levels')" class="cursor-pointer bg-white p-6 rounded-3xl border-2 border-emerald-100 shadow-sm hover:shadow-md hover:border-emerald-300 transition">
+              <div class="text-4xl mb-2">🎤</div>
+              <h3 class="text-xl font-bold text-slate-800">Voz que Vira Página</h3>
+              <p class="text-sm text-slate-500 mt-1">IA que compreende a fala infantil brasileira sem pressa e sem notas baixas.</p>
+            </div>
+            <div onclick="navigate('guardian_auth')" class="cursor-pointer bg-white p-6 rounded-3xl border-2 border-violet-100 shadow-sm hover:shadow-md hover:border-violet-300 transition">
+              <div class="text-4xl mb-2">🛡️</div>
+              <h3 class="text-xl font-bold text-slate-800">Painel dos Pais & LGPD</h3>
+              <p class="text-sm text-slate-500 mt-1">Relatórios claros de evolução e proteção total aos dados infantis.</p>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    // TELA 2: Apresentação do Projeto
+    function viewAbout() {
+      return `
+        <div class="space-y-6 page-enter">
+          <button onclick="navigate('home')" class="text-sm font-bold text-violet-600 hover:underline">← Voltar ao início</button>
+          <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border-2 border-sky-100 space-y-6">
+            <h1 class="text-3xl font-bold text-violet-700">Como o LêMágico ajuda na alfabetização?</h1>
+            <p class="text-slate-600 text-lg">
+              Desenvolvido por pedagogos, especialistas em IA e designers infantis, o LêMágico transforma o treino da leitura em uma brincadeira autônoma e acolhedora.
+            </p>
+            <div class="grid sm:grid-cols-2 gap-4">
+              <div class="p-5 rounded-2xl bg-sky-50 border border-sky-100">
+                <h3 class="font-bold text-lg text-sky-800">1. Escuta Acolhedora (ASR + Fonética)</h3>
+                <p class="text-sm text-slate-600 mt-1">Nosso sistema analisa a correspondência das palavras lidas respeitando o ritmo, pausas e variações fonéticas naturais de crianças de 4 a 8 anos.</p>
+              </div>
+              <div class="p-5 rounded-2xl bg-emerald-50 border border-emerald-100">
+                <h3 class="font-bold text-lg text-emerald-800">2. Ajuda Progressiva</h3>
+                <p class="text-sm text-slate-600 mt-1">A criança pode tocar em qualquer palavra para ouvi-la isoladamente ou ouvir a frase completa com voz amigável.</p>
+              </div>
+              <div class="p-5 rounded-2xl bg-violet-50 border border-violet-100">
+                <h3 class="font-bold text-lg text-violet-800">3. Trilha Adaptativa com IA</h3>
+                <p class="text-sm text-slate-600 mt-1">A plataforma identifica palavras já consolidadas e gera automaticamente treinos mágicos para palavras que precisam de mais prática.</p>
+              </div>
+              <div class="p-5 rounded-2xl bg-amber-50 border border-amber-100">
+                <h3 class="font-bold text-lg text-amber-800">4. Segurança Infantil (LGPD)</h3>
+                <p class="text-sm text-slate-600 mt-1">Sem anúncios, sem chat com desconhecidos e sem armazenamento de gravações de áudio das crianças.</p>
+              </div>
+            </div>
+            <div class="pt-2">
+              <button onclick="navigate('child_select')" class="btn-kid px-6 py-3 rounded-2xl bg-violet-600 text-white font-kid font-bold text-lg shadow-[0_4px_0_#5B21B6]">
+                Escolher Perfil e Testar Agora →
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // TELA 5: Seleção do Perfil Infantil
+    function viewChildSelect() {
+      return `
+        <div class="space-y-6 page-enter text-center">
+          <div class="space-y-2">
+            <h1 class="text-3xl sm:text-4xl font-bold text-violet-700">Quem vai ler hoje? 🌟</h1>
+            <p class="text-slate-500 font-semibold">Toque no seu personagem para abrir seus livros mágicos!</p>
+          </div>
+
+          <div class="grid sm:grid-cols-2 md:grid-cols-3 gap-5 max-w-3xl mx-auto">
+            ${AppData.children.map(c => `
+              <button onclick="selectChild('${c.id}')" class="btn-kid bg-white rounded-3xl p-6 border-4 ${c.id === UI.activeChildId ? 'border-violet-400 shadow-lg' : 'border-sky-100 shadow-sm'} hover:border-violet-400 flex flex-col items-center gap-3">
+                <div class="w-24 h-24 rounded-full bg-gradient-to-br from-sky-100 to-violet-100 flex items-center justify-center text-6xl shadow-inner">
+                  ${c.avatar}
+                </div>
+                <div class="font-kid font-bold text-2xl text-slate-800">${c.name}</div>
+                <div class="flex items-center gap-2 text-xs font-bold">
+                  <span class="px-3 py-1 rounded-full bg-violet-100 text-violet-700">Nível ${c.level}</span>
+                  <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-700">⭐ ${c.stars}</span>
+                </div>
+              </button>
+            `).join('')}
+
+            <button onclick="navigate('guardian_auth')" class="bg-slate-50 rounded-3xl p-6 border-4 border-dashed border-slate-200 hover:border-violet-300 flex flex-col items-center justify-center gap-2 text-slate-500 hover:text-violet-600 transition">
+              <span class="text-4xl">➕</span>
+              <span class="font-kid font-bold text-lg">Novo Perfil</span>
+              <span class="text-xs">(Área dos Responsáveis)</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function selectChild(childId) {
+      UI.activeChildId = childId;
+      SoundFX.play('page');
+      navigate('library');
+    }
+
+    // TELA 7: Níveis de Aprendizagem (Trilha)
+    function viewLevels() {
+      const child = getActiveChild();
+      return `
+        <div class="space-y-6 page-enter">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 class="text-3xl font-bold text-violet-700">Trilha da Leitura 🗺️</h1>
+              <p class="text-slate-500 font-semibold">Você pode explorar seu nível atual ou revisar qualquer livro quando quiser!</p>
+            </div>
+            <button onclick="navigate('library')" class="px-4 py-2 rounded-2xl bg-sky-100 text-sky-800 font-bold text-sm">Ver todos os livros</button>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-5">
+            ${LEVELS.map(lvl => {
+              const booksInLvl = STORY_LIBRARY.filter(b => b.level === lvl.id);
+              const doneCount = booksInLvl.filter(b => child.completedBooks.includes(b.id)).length;
+              const pct = Math.round((doneCount / booksInLvl.length) * 100);
+              const isCurrent = child.level === lvl.id;
+              return `
+                <div onclick="UI.selectedLevelFilter=${lvl.id}; navigate('library')" class="cursor-pointer bg-white rounded-3xl p-6 border-4 ${isCurrent ? 'border-violet-400 shadow-lg' : 'border-slate-100 shadow-sm'} hover:scale-[1.01] transition">
+                  <div class="flex items-center justify-between gap-2 mb-3">
+                    <span class="px-3 py-1 rounded-full text-xs font-extrabold ${lvl.badgeBg}">${lvl.name}</span>
+                    ${isCurrent ? '<span class="px-3 py-1 rounded-full bg-yellow-300 text-slate-900 text-xs font-extrabold">Seu Nível Atual ⭐</span>' : ''}
+                  </div>
+                  <p class="text-sm text-slate-600 mb-4">${lvl.desc}</p>
+                  <div class="w-full h-4 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-gradient-to-r ${lvl.color} rounded-full transition-all" style="width: ${pct}%"></div>
+                  </div>
+                  <div class="flex justify-between text-xs font-bold text-slate-500 mt-2">
+                    <span>${doneCount} de ${booksInLvl.length} histórias concluídas</span>
+                    <span>${pct}%</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // TELA 6: Seleção de Livros (Biblioteca + Sugestão da IA + Treino Personalizado)
+    function viewLibrary() {
+      const child = getActiveChild();
+      if (!child) return viewChildSelect();
+
+      const recBook = PedagogicalAI.getRecommendedBook(child);
+      const adaptiveBook = PedagogicalAI.buildAdaptivePracticeBook(child);
+
+      // Respeita configuração prévia do responsável sobre livros disponíveis
+      const availableLibrary = AppData.settings.restrictToChildLevel
+        ? STORY_LIBRARY.filter(b => b.level <= child.level)
+        : STORY_LIBRARY;
+
+      const filteredBooks = UI.selectedLevelFilter === 'all'
+        ? availableLibrary
+        : availableLibrary.filter(b => b.level === Number(UI.selectedLevelFilter));
+
+      return `
+        <div class="space-y-6 page-enter">
+          <!-- Cabeçalho acolhedor com o personagem-guia -->
+          <div class="flex flex-wrap items-center justify-between gap-4 bg-white rounded-3xl p-5 border-2 border-sky-100 shadow-sm">
+            <div class="flex items-center gap-3">
+              <div class="w-16 h-16 rounded-2xl bg-violet-50 border-2 border-violet-200 p-1 shrink-0">
+                ${renderGuideCharacterSVG('happy')}
+              </div>
+              <div>
+                <h1 class="text-2xl sm:text-3xl font-bold text-violet-700">Olá, ${child.name}! 📚</h1>
+                <p class="text-sm text-slate-500 font-semibold">Escolha um livro colorido para lermos juntos!</p>
+              </div>
+            </div>
+
+            <!-- Filtro visual por nível -->
+            <div class="flex flex-wrap gap-2">
+              <button onclick="UI.selectedLevelFilter='all'; render()" class="px-3.5 py-2 rounded-2xl text-xs font-extrabold border-2 ${UI.selectedLevelFilter === 'all' ? 'bg-violet-600 text-white border-violet-600' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+                Todos
+              </button>
+              ${LEVELS.map(l => `
+                <button onclick="UI.selectedLevelFilter=${l.id}; render()" class="px-3.5 py-2 rounded-2xl text-xs font-extrabold border-2 ${Number(UI.selectedLevelFilter) === l.id ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-600 border-slate-200'}">
+                  Nível ${l.id}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Sugestão da IA + Treino Mágico -->
+          <div class="grid md:grid-cols-2 gap-4">
+            ${recBook ? `
+              <div onclick="openBookById('${recBook.id}')" class="btn-kid cursor-pointer bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white rounded-3xl p-5 shadow-md flex items-center gap-4">
+                <div class="w-20 h-20 rounded-2xl bg-white/20 flex items-center justify-center text-5xl shrink-0">
+                  ${recBook.icon}
+                </div>
+                <div class="flex-1 min-w-0">
+                  <span class="inline-block text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-yellow-300 text-slate-900">⭐ Sugerido para você</span>
+                  <h2 class="font-kid font-bold text-xl sm:text-2xl truncate mt-1">${recBook.title}</h2>
+                  <p class="text-xs text-white/90 font-semibold">Nível ${recBook.level} • Toque para abrir</p>
+                </div>
+                <span class="text-3xl">➡️</span>
+              </div>
+            ` : ''}
+
+            ${adaptiveBook ? `
+              <div onclick="openAdaptiveBook()" class="btn-kid cursor-pointer bg-gradient-to-r from-amber-400 to-orange-400 text-slate-900 rounded-3xl p-5 shadow-md flex items-center gap-4">
+                <div class="w-20 h-20 rounded-2xl bg-white/40 flex items-center justify-center text-5xl shrink-0">
+                  ✨
+                </div>
+                <div class="flex-1 min-w-0">
+                  <span class="inline-block text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white text-amber-800">🦉 Treino Mágico IA</span>
+                  <h2 class="font-kid font-bold text-xl sm:text-2xl truncate mt-1">${adaptiveBook.title}</h2>
+                  <p class="text-xs text-amber-950/80 font-bold">Vamos praticar palavrinhas especiais!</p>
+                </div>
+                <span class="text-3xl">➡️</span>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Grade de Livros Ilustrados -->
+          <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            ${filteredBooks.map(book => {
+              const done = child.completedBooks.includes(book.id);
+              const lvl = LEVELS[book.level - 1];
+              return `
+                <div onclick="openBookById('${book.id}')" class="btn-kid cursor-pointer bg-white rounded-3xl overflow-hidden border-4 ${done ? 'border-emerald-300' : 'border-sky-100'} shadow-sm hover:shadow-lg hover:border-violet-300 transition flex flex-col">
+                  <div class="relative aspect-[16/10] bg-sky-50 overflow-hidden">
+                    ${renderSceneSVG(book.coverScene)}
+                    <span class="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-extrabold shadow-sm ${lvl.badgeBg}">
+                      Nível ${book.level}
+                    </span>
+                    ${done ? '<span class="absolute top-3 right-3 px-3 py-1 rounded-full bg-emerald-500 text-white text-xs font-extrabold shadow">⭐ Lido!</span>' : ''}
+                  </div>
+                  <div class="p-4 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <h3 class="font-kid font-bold text-xl text-slate-800 flex items-center gap-2">
+                        <span>${book.icon}</span>
+                        <span class="truncate">${book.title}</span>
+                      </h3>
+                      <p class="text-xs text-slate-500 font-semibold mt-1">${book.pages.length} páginas ilustradas</p>
+                    </div>
+                    <div class="pt-2">
+                      <span class="inline-flex items-center justify-center w-full py-2.5 rounded-2xl bg-violet-100 text-violet-800 font-kid font-bold text-base">
+                        📖 Abrir Livro
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function openBookById(id) {
+      const book = STORY_LIBRARY.find(b => b.id === id);
+      if (book) openBook(book);
+    }
+
+    function openAdaptiveBook() {
+      const book = PedagogicalAI.buildAdaptivePracticeBook(getActiveChild());
+      if (book) openBook(book);
+    }
+
+    // TELAS 8, 9 e 10: Leitura Interativa + Personagem-Guia + Reconhecimento Automático
+    function viewReader() {
+      const { book, pageIndex, isListening, transcript, lastEval, matchedIndices, micError, showAccessibilityHelper, guideMood, guideMessage } = UI.reading;
+      if (!book) return viewLibrary();
+
+      const page = book.pages[pageIndex];
+      const totalPages = book.pages.length;
+      const words = page.text.trim().split(/\s+/);
+      const matchedSet = new Set(matchedIndices || []);
+      const isComplete = lastEval && lastEval.status === 'complete';
+      const isPartial = lastEval && lastEval.status === 'partial';
+
+      return `
+        <div class="max-w-3xl mx-auto space-y-4 page-enter">
+          <!-- Barra superior limpa com ícones grandes e progresso visual em estrelinhas -->
+          <div class="flex items-center justify-between gap-3">
+            <button onclick="navigate('library')" class="btn-kid w-14 h-14 rounded-2xl bg-white border-2 border-sky-200 shadow-sm flex items-center justify-center text-3xl hover:bg-sky-50" title="Voltar aos livros">
+              📚
+            </button>
+
+            <!-- Indicador visual de páginas (sem excesso de texto) -->
+            <div class="flex items-center gap-2 bg-white px-4 py-2.5 rounded-full border-2 border-sky-100 shadow-sm">
+              ${book.pages.map((_, idx) => `
+                <span class="text-xl transition-transform ${idx === pageIndex ? 'scale-125' : ''}">
+                  ${idx < pageIndex ? '⭐' : (idx === pageIndex ? '📖' : '⚪')}
+                </span>
+              `).join('')}
+            </div>
+
+            <!-- Botão Repetir Página -->
+            <button onclick="repeatCurrentPage()" class="btn-kid w-14 h-14 rounded-2xl bg-amber-100 border-2 border-amber-300 shadow-sm flex items-center justify-center text-2xl hover:bg-amber-200" title="Repetir página">
+              🔁
+            </button>
+          </div>
+
+          <!-- Cartão Principal do Livro Digital (foco total na ilustração, personagem e texto) -->
+          <div class="bg-white rounded-[2.2rem] shadow-xl border-4 border-sky-100 p-4 sm:p-6 space-y-5">
+
+            <!-- Ilustração Grande da Página -->
+            <div class="w-full max-h-60 sm:max-h-72 aspect-[16/10] mx-auto rounded-3xl overflow-hidden bg-sky-50 shadow-inner">
+              ${renderSceneSVG(page.scene)}
+            </div>
+
+            <!-- Personagem-Guia Lino (clicável para receber ajuda por voz) -->
+            <div class="flex items-center gap-3 sm:gap-4 bg-violet-50 border-2 border-violet-200 rounded-3xl p-3 sm:p-4">
+              <button onclick="triggerGuideHelp()" class="btn-kid w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-2xl bg-white border-2 border-violet-300 p-1 shadow-sm" title="Pedir ajuda ao Lino">
+                ${renderGuideCharacterSVG(guideMood)}
+              </button>
+              <div class="flex-1 min-w-0">
+                <div class="font-kid font-bold text-base sm:text-xl text-violet-900 leading-snug">
+                  ${guideMessage}
+                </div>
+                ${isListening ? `
+                  <div class="flex items-center gap-2 mt-1.5">
+                    <div class="flex items-center gap-1 h-5">
+                      <div class="w-1.5 bg-rose-400 rounded-full wave-bar" style="animation-delay:0s"></div>
+                      <div class="w-1.5 bg-pink-500 rounded-full wave-bar" style="animation-delay:0.15s"></div>
+                      <div class="w-1.5 bg-violet-500 rounded-full wave-bar" style="animation-delay:0.3s"></div>
+                      <div class="w-1.5 bg-pink-500 rounded-full wave-bar" style="animation-delay:0.45s"></div>
+                    </div>
+                    <span id="live-transcript" class="text-xs sm:text-sm font-bold text-rose-600 truncate">
+                      ${transcript ? `"${transcript}"` : 'Ouvindo você...'}
+                    </span>
+                  </div>
+                ` : ''}
+              </div>
+              <button onclick="triggerGuideHelp()" class="btn-kid w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-2xl bg-sky-400 hover:bg-sky-500 text-white flex items-center justify-center text-2xl shadow-[0_4px_0_#0284C7]" title="Ouvir frase ou ajuda">
+                👂
+              </button>
+            </div>
+
+            <!-- Texto Interativo da Página (toque em qualquer palavra para ouvi-la) -->
+            <div class="bg-magic-cream border-2 border-amber-100 rounded-3xl p-5 sm:p-6 text-center">
+              <div class="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+                ${words.map((word, idx) => {
+                  let wordStyle = 'bg-white text-slate-800 border-slate-200 hover:border-sky-400 hover:bg-sky-50';
+                  if (matchedSet.has(idx)) {
+                    // Palavra já pronunciada com sucesso!
+                    wordStyle = 'bg-emerald-100 text-emerald-800 border-emerald-400 scale-105';
+                  } else if (isPartial) {
+                    // Destaque visual pulsante apenas para as palavras que faltam completar
+                    wordStyle = 'bg-amber-100 text-amber-950 border-amber-400 word-next-target';
+                  } else if (lastEval && !isComplete) {
+                    wordStyle = 'bg-amber-50 text-amber-900 border-amber-300';
+                  }
+                  const safeWord = word.replace(/'/g, "\\'");
+                  return `
+                    <button onclick="VoiceNarrator.speak('${safeWord}', 0.80)"
+                      class="font-kid font-bold ${book.level === 1 ? 'text-4xl sm:text-5xl px-6 py-3' : (book.level === 4 ? 'text-xl sm:text-2xl px-3.5 py-2' : 'text-2xl sm:text-4xl px-4 py-2.5')} rounded-2xl border-2 transition cursor-pointer ${wordStyle}"
+                      title="Toque para ouvir esta palavra">
+                      ${word}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- Botões Grandes e Intuitivos de Ação -->
+            <div class="flex flex-wrap items-center justify-center gap-4 pt-1">
+              ${isComplete ? `
+                <button onclick="goToNextPage()" class="btn-kid px-10 py-5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-kid font-bold text-2xl sm:text-3xl shadow-[0_6px_0_#047857] flex items-center gap-3">
+                  <span>${pageIndex < totalPages - 1 ? 'Próxima' : 'Pronto!'}</span>
+                  <span class="text-3xl">➡️</span>
+                </button>
+              ` : `
+                <!-- Botão Ouvir Frase -->
+                <button onclick="VoiceNarrator.speak('${page.text.replace(/'/g, "\\'")}', 0.88)"
+                  class="btn-kid w-20 h-20 rounded-full bg-sky-400 hover:bg-sky-500 text-white shadow-[0_6px_0_#0284C7] flex flex-col items-center justify-center" title="Ouvir a frase">
+                  <span class="text-3xl leading-none">🔊</span>
+                </button>
+
+                <!-- Botão Microfone Grande e Ilustrado -->
+                <button onclick="startVoiceReading(false)"
+                  class="btn-kid w-28 h-28 rounded-full ${isListening ? 'mic-listening bg-rose-500 shadow-[0_8px_0_#BE123C]' : 'bg-gradient-to-br from-violet-500 to-pink-500 shadow-[0_8px_0_#6D28D9]'} text-white flex flex-col items-center justify-center gap-1" title="Ler em voz alta">
+                  <span class="text-5xl leading-none">${isListening ? '⏹️' : '🎤'}</span>
+                </button>
+
+                <!-- Botão Ajuda do Personagem -->
+                <button onclick="triggerGuideHelp()"
+                  class="btn-kid w-20 h-20 rounded-full bg-amber-400 hover:bg-amber-500 text-slate-900 shadow-[0_6px_0_#B45309] flex flex-col items-center justify-center" title="Ajuda do Lino">
+                  <span class="text-3xl leading-none">🦉</span>
+                </button>
+              `}
+            </div>
+
+            <!-- Alternativa Amigável em caso de falha técnica (sem jargões técnicos para a criança) -->
+            ${(showAccessibilityHelper || micError) && !isComplete ? `
+              <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-3 flex flex-wrap items-center justify-center gap-3">
+                <button onclick="completePageAccessibility()" class="btn-kid px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-kid font-bold text-lg shadow-[0_4px_0_#047857] flex items-center gap-2">
+                  <span>✅</span> <span>Já li! Continuar ➡️</span>
+                </button>
+                ${micError === 'adult_needed' ? `
+                  <button onclick="navigate('guardian_auth')" class="px-4 py-3 rounded-2xl bg-white border-2 border-slate-200 text-slate-600 font-bold text-sm">
+                    👨‍👩‍👧 Chamar Adulto
+                  </button>
+                ` : ''}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    // TELA 11: Conclusão da História
+    function viewBookComplete() {
+      const child = getActiveChild();
+      const { book, completionResult } = UI.reading;
+      const stars = completionResult ? completionResult.totalStars : 3;
+      const leveledUp = completionResult ? completionResult.leveledUp : false;
+
+      return `
+        <div class="max-w-xl mx-auto text-center space-y-6 py-4 page-enter relative overflow-hidden">
+          <!-- Confetes decorativos -->
+          <div class="pointer-events-none absolute inset-x-0 top-0 flex justify-around text-2xl">
+            <span class="confetti-piece" style="animation-delay:0s">🌟</span>
+            <span class="confetti-piece" style="animation-delay:0.4s">🎉</span>
+            <span class="confetti-piece" style="animation-delay:0.8s">✨</span>
+            <span class="confetti-piece" style="animation-delay:1.2s">🎈</span>
+          </div>
+
+          <div class="bg-white rounded-[2.5rem] p-8 shadow-xl border-4 border-amber-200 space-y-5 relative">
+            <div class="text-7xl animate-float">🏆</div>
+            <h1 class="text-3xl sm:text-4xl font-bold text-violet-700">Parabéns, ${child.name}!</h1>
+            <p class="text-slate-600 font-semibold text-lg">
+              Você concluiu a história <b class="text-violet-700">"${book ? book.title : ''}"</b> com sua própria voz!
+            </p>
+
+            <div class="inline-flex items-center gap-3 bg-amber-50 border-2 border-amber-300 px-6 py-3 rounded-2xl">
+              <span class="text-3xl">⭐</span>
+              <span class="font-kid font-bold text-2xl text-amber-700">+${stars} Estrelas Conquistadas!</span>
+            </div>
+
+            ${leveledUp ? `
+              <div class="bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white p-4 rounded-2xl font-kid font-bold text-lg shadow">
+                🚀 Incrível! Você avançou para o Nível ${child.level}!
+              </div>
+            ` : ''}
+
+            <div class="flex flex-wrap justify-center gap-3 pt-3">
+              <button onclick="navigate('library')" class="btn-kid px-7 py-3.5 rounded-2xl bg-violet-600 text-white font-kid font-bold text-lg shadow-[0_4px_0_#5B21B6]">
+                📚 Escolher Outro Livro
+              </button>
+              <button onclick="navigate('rewards')" class="btn-kid px-6 py-3.5 rounded-2xl bg-amber-400 text-slate-900 font-kid font-bold text-lg shadow-[0_4px_0_#B45309]">
+                🏅 Ver Medalhas
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // TELA 12: Recompensas e Conquistas
+    function viewRewards() {
+      const child = getActiveChild();
+      return `
+        <div class="space-y-6 page-enter">
+          <div class="bg-gradient-to-r from-amber-400 to-orange-400 text-slate-900 rounded-3xl p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <div class="w-20 h-20 rounded-full bg-white/80 flex items-center justify-center text-5xl shadow">${child.avatar}</div>
+              <div>
+                <h1 class="text-3xl font-bold">Conquistas de ${child.name}</h1>
+                <p class="font-bold text-amber-950/80">Cada tentativa e cada página lida faz você brilhar mais!</p>
+              </div>
+            </div>
+            <div class="bg-white rounded-2xl px-6 py-3 text-center shadow">
+              <div class="text-3xl font-kid font-bold text-amber-600">⭐ ${child.stars}</div>
+              <div class="text-xs font-bold text-slate-500">Estrelas Totais</div>
+            </div>
+          </div>
+
+          <h2 class="text-2xl font-bold text-slate-800">🏅 Suas Medalhas</h2>
+          <div class="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+            ${MEDALS.map(m => {
+              const unlocked = m.check(child);
+              return `
+                <div class="p-5 rounded-3xl border-2 ${unlocked ? 'bg-white border-amber-300 shadow-sm' : 'bg-slate-50 border-slate-200 opacity-65'} flex items-start gap-4">
+                  <div class="text-4xl ${unlocked ? '' : 'grayscale'}">${m.icon}</div>
+                  <div>
+                    <div class="font-kid font-bold text-lg text-slate-800">${m.title}</div>
+                    <p class="text-xs text-slate-500 mt-0.5">${m.desc}</p>
+                    <span class="inline-block mt-2 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${unlocked ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}">
+                      ${unlocked ? 'Conquistada!' : 'Continue lendo'}
+                    </span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // TELA 3: Autenticação e Cadastro do Responsável
+    function viewGuardianAuth() {
+      const g = AppData.guardian;
+      return `
+        <div class="max-w-md mx-auto bg-white rounded-3xl p-6 sm:p-8 shadow-lg border-2 border-slate-100 space-y-5 page-enter">
+          <div class="text-center space-y-2">
+            <div class="text-5xl">🛡️</div>
+            <h1 class="text-2xl font-bold text-slate-800">Área dos Responsáveis</h1>
+            <p class="text-sm text-slate-500">
+              Área protegida para acompanhar o progresso de leitura, gerenciar perfis infantis e privacidade (LGPD).
+            </p>
+          </div>
+
+          <form onsubmit="handleGuardianLogin(event)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Nome do Responsável</label>
+              <input id="g-name" type="text" value="${g.name}" required class="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:border-violet-500 font-semibold" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">PIN de Acesso Parental (padrão de teste: <b>1234</b>)</label>
+              <input id="g-pin" type="password" inputmode="numeric" maxlength="6" placeholder="Digite 1234" required class="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:border-violet-500 font-bold tracking-widest text-center text-lg" />
+            </div>
+            <label class="flex items-start gap-2.5 text-xs text-slate-600 bg-sky-50 p-3 rounded-2xl border border-sky-100">
+              <input id="g-lgpd" type="checkbox" ${g.lgpdConsent ? 'checked' : ''} required class="mt-0.5 rounded text-violet-600" />
+              <span>Confirmo ser responsável legal e concordo com o processamento seguro de voz sem armazenamento de áudio, conforme a <b>LGPD</b>.</span>
+            </label>
+            <button type="submit" class="w-full py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-base shadow">
+              Entrar no Painel Parental
+            </button>
+          </form>
+
+          <button onclick="navigate('library')" class="w-full text-center text-sm font-bold text-slate-400 hover:text-slate-600">
+            Voltar para o espaço da criança
+          </button>
+        </div>
+      `;
+    }
+
+    function handleGuardianLogin(e) {
+      e.preventDefault();
+      const name = document.getElementById('g-name').value.trim();
+      const pin = document.getElementById('g-pin').value.trim();
+      const lgpd = document.getElementById('g-lgpd').checked;
+
+      if (pin !== AppData.guardian.pin) {
+        showToast('PIN incorreto. Para teste, utilize o PIN 1234.', 'warn');
+        return;
+      }
+      AppData.guardian.name = name || AppData.guardian.name;
+      AppData.guardian.lgpdConsent = lgpd;
+      saveAppData();
+      UI.parentAuthenticated = true;
+      showToast('Bem-vindo(a) ao Painel dos Responsáveis!');
+      navigate('parent_dashboard');
+    }
+
+    // TELA 13: Painel dos Responsáveis
+    function viewParentDashboard() {
+      if (!UI.parentAuthenticated) return viewGuardianAuth();
+      return `
+        <div class="space-y-6 page-enter">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-800 text-white p-6 rounded-3xl shadow">
+            <div>
+              <span class="text-xs font-bold uppercase text-sky-300">Ambiente dos Responsáveis</span>
+              <h1 class="text-2xl sm:text-3xl font-bold">Olá, ${AppData.guardian.name}</h1>
+              <p class="text-sm text-slate-300">Acompanhe a jornada de alfabetização com carinho e sem pressões.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="navigate('parent_add_child')" class="px-4 py-2.5 rounded-2xl bg-violet-500 hover:bg-violet-600 font-bold text-sm">+ Cadastrar Criança</button>
+              <button onclick="navigate('privacy')" class="px-4 py-2.5 rounded-2xl bg-slate-700 hover:bg-slate-600 font-bold text-sm">🔒 Privacidade & LGPD</button>
+              <button onclick="UI.parentAuthenticated=false; navigate('child_select')" class="px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 font-bold text-sm">Sair</button>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-5">
+            ${AppData.children.map(c => {
+              const consolidatedCount = Object.keys(c.consolidatedWords || {}).length;
+              const strugglingCount = Object.keys(c.strugglingWords || {}).length;
+              return `
+                <div class="bg-white rounded-3xl p-6 border-2 border-slate-100 shadow-sm space-y-4">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                      <span class="text-4xl bg-violet-50 w-14 h-14 rounded-2xl flex items-center justify-center">${c.avatar}</span>
+                      <div>
+                        <h3 class="font-kid font-bold text-xl text-slate-800">${c.name} <span class="text-sm font-sans text-slate-400">(${c.age} anos)</span></h3>
+                        <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-violet-100 text-violet-700">Nível ${c.level} • ${LEVELS[c.level - 1].short}</span>
+                      </div>
+                    </div>
+                    <button onclick="UI.reportChildId='${c.id}'; navigate('parent_report')" class="px-4 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-800 font-bold text-xs">
+                      Ver Relatório 📊
+                    </button>
+                  </div>
+
+                  <div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-slate-50 p-3 rounded-2xl">
+                      <div class="font-kid font-bold text-xl text-slate-800">${c.completedBooks.length}</div>
+                      <div class="text-[11px] font-bold text-slate-500">Histórias</div>
+                    </div>
+                    <div class="bg-emerald-50 p-3 rounded-2xl">
+                      <div class="font-kid font-bold text-xl text-emerald-700">${consolidatedCount}</div>
+                      <div class="text-[11px] font-bold text-emerald-600">Consolidadas</div>
+                    </div>
+                    <div class="bg-amber-50 p-3 rounded-2xl">
+                      <div class="font-kid font-bold text-xl text-amber-700">${c.readingMinutes} min</div>
+                      <div class="text-[11px] font-bold text-amber-600">Tempo Lido</div>
+                    </div>
+                  </div>
+
+                  <div class="text-xs text-slate-500 flex items-center justify-between pt-1">
+                    <span>Palavras em prática: <b>${strugglingCount}</b></span>
+                    <button onclick="selectChild('${c.id}')" class="text-violet-600 font-bold hover:underline">Abrir como ${c.name} →</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // TELA 4: Cadastro de Crianças
+    function viewParentAddChild() {
+      if (!UI.parentAuthenticated) return viewGuardianAuth();
+      return `
+        <div class="max-w-lg mx-auto bg-white rounded-3xl p-6 sm:p-8 shadow-sm border-2 border-slate-100 space-y-5 page-enter">
+          <button onclick="navigate('parent_dashboard')" class="text-sm font-bold text-slate-500 hover:underline">← Voltar ao Painel</button>
+          <h1 class="text-2xl font-bold text-slate-800">Cadastrar Novo Perfil Infantil</h1>
+          <p class="text-xs text-slate-500">Coletamos apenas o apelido e a faixa etária para personalizar a trilha de alfabetização (princípio da minimização — LGPD).</p>
+
+          <form onsubmit="handleAddChild(event)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Nome ou Apelido da Criança</label>
+              <input id="c-name" type="text" required placeholder="Ex: Bia" class="w-full px-4 py-3 rounded-2xl border border-slate-200 font-semibold" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Idade (4 a 8 anos)</label>
+                <select id="c-age" class="w-full px-4 py-3 rounded-2xl border border-slate-200 font-semibold">
+                  <option value="4">4 anos</option>
+                  <option value="5">5 anos</option>
+                  <option value="6" selected>6 anos</option>
+                  <option value="7">7 anos</option>
+                  <option value="8">8 anos</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Nível Inicial</label>
+                <select id="c-level" class="w-full px-4 py-3 rounded-2xl border border-slate-200 font-semibold">
+                  <option value="1">Nível 1 — Palavras</option>
+                  <option value="2">Nível 2 — Frases Curtas</option>
+                  <option value="3">Nível 3 — Pequenas Histórias</option>
+                  <option value="4">Nível 4 — Histórias Maiores</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-2">Escolha um Personagem</label>
+              <div class="flex flex-wrap gap-2">
+                ${AVATARS.map((av, idx) => `
+                  <label class="cursor-pointer">
+                    <input type="radio" name="c-avatar" value="${av}" ${idx === 0 ? 'checked' : ''} class="peer hidden" />
+                    <span class="w-12 h-12 rounded-2xl border-2 border-slate-200 peer-checked:border-violet-500 peer-checked:bg-violet-50 flex items-center justify-center text-2xl">${av}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+            <button type="submit" class="w-full py-3.5 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-bold shadow">
+              Salvar Perfil Infantil
+            </button>
+          </form>
+        </div>
+      `;
+    }
+
+    function handleAddChild(e) {
+      e.preventDefault();
+      const name = document.getElementById('c-name').value.trim();
+      const age = Number(document.getElementById('c-age').value);
+      const level = Number(document.getElementById('c-level').value);
+      const avatar = document.querySelector('input[name="c-avatar"]:checked').value;
+
+      const newChild = {
+        id: 'child-' + Date.now(),
+        name,
+        age,
+        avatar,
+        level,
+        stars: 0,
+        readingMinutes: 0,
+        sessionsCount: 0,
+        retriesSucceeded: 0,
+        completedBooks: [],
+        consolidatedWords: {},
+        strugglingWords: {},
+        history: [{ date: 'Hoje', accuracy: 80, minutes: 0 }]
+      };
+      AppData.children.push(newChild);
+      UI.activeChildId = newChild.id;
+      saveAppData();
+      showToast(`Perfil de ${name} criado com sucesso!`);
+      navigate('parent_dashboard');
+    }
+
+    // TELA 14: Relatório Individual de Evolução (Gráficos SVG simples e pedagógicos)
+    function viewParentReport() {
+      if (!UI.parentAuthenticated) return viewGuardianAuth();
+      const child = AppData.children.find(c => c.id === UI.reportChildId) || AppData.children[0];
+      const consolidated = Object.keys(child.consolidatedWords || {});
+      const struggling = Object.keys(child.strugglingWords || {});
+      const history = child.history && child.history.length ? child.history : [{ date: 'Hoje', accuracy: 80, minutes: 5 }];
+
+      return `
+        <div class="space-y-6 page-enter">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button onclick="navigate('parent_dashboard')" class="text-sm font-bold text-slate-500 hover:underline">← Voltar ao Painel</button>
+            <span class="text-xs font-bold text-slate-400">Relatório Pedagógico Informativo (não clínico)</span>
+          </div>
+
+          <div class="bg-white rounded-3xl p-6 border-2 border-slate-100 shadow-sm space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div class="flex items-center gap-3">
+                <span class="text-5xl">${child.avatar}</span>
+                <div>
+                  <h1 class="text-2xl font-bold text-slate-800">Evolução de ${child.name}</h1>
+                  <p class="text-sm text-slate-500">${child.age} anos • Nível Atual: <b>${LEVELS[child.level - 1].name}</b></p>
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <select onchange="changeChildLevel('${child.id}', this.value)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">
+                  ${LEVELS.map(l => `<option value="${l.id}" ${l.id === child.level ? 'selected' : ''}>Ajustar para Nível ${l.id}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <!-- Gráfico de Evolução de Leitura (SVG responsivo) -->
+            <div>
+              <h2 class="font-bold text-slate-700 mb-3">📈 Evolução da Correspondência de Leitura (últimas sessões)</h2>
+              <div class="bg-slate-50 rounded-2xl p-4">
+                <div class="flex items-end justify-around h-40 gap-2 pt-4">
+                  ${history.map(h => `
+                    <div class="flex flex-col items-center gap-1 flex-1 max-w-[60px]">
+                      <span class="text-xs font-bold text-violet-700">${h.accuracy}%</span>
+                      <div class="w-full bg-gradient-to-t from-violet-500 to-sky-400 rounded-t-xl transition-all" style="height: ${Math.max(20, h.accuracy * 1.1)}px"></div>
+                      <span class="text-[11px] font-bold text-slate-500">${h.date}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <!-- Palavras Consolidadas vs Palavras em Prática -->
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="bg-emerald-50 rounded-2xl p-4 border border-emerald-100">
+                <h3 class="font-bold text-emerald-800 mb-2">✅ Palavras já consolidadas (${consolidated.length})</h3>
+                <div class="flex flex-wrap gap-1.5">
+                  ${consolidated.length ? consolidated.map(w => `<span class="px-3 py-1 rounded-full bg-white text-emerald-700 text-xs font-bold border border-emerald-200">${w}</span>`).join('') : '<span class="text-xs text-slate-500">Ainda coletando leituras.</span>'}
+                </div>
+              </div>
+              <div class="bg-amber-50 rounded-2xl p-4 border border-amber-100">
+                <h3 class="font-bold text-amber-800 mb-2">🌱 Palavras para praticar com carinho (${struggling.length})</h3>
+                <div class="flex flex-wrap gap-1.5">
+                  ${struggling.length ? struggling.map(w => `<span class="px-3 py-1 rounded-full bg-white text-amber-800 text-xs font-bold border border-amber-200">${w}</span>`).join('') : '<span class="text-xs text-amber-700">Nenhuma dificuldade recorrente identificada no momento!</span>'}
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-sky-50 border border-sky-100 rounded-2xl p-4 text-xs text-sky-900">
+              <b>Orientação Pedagógica:</b> Cada criança tem seu próprio ritmo de alfabetização. Este relatório acompanha apenas o contato com as palavras e a fluência nas histórias, sem caráter de diagnóstico clínico.
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function changeChildLevel(childId, newLevel) {
+      const child = AppData.children.find(c => c.id === childId);
+      if (child) {
+        child.level = Number(newLevel);
+        saveAppData();
+        showToast(`Nível de ${child.name} atualizado para Nível ${newLevel}.`);
+        render();
+      }
+    }
+
+    // TELA 15: Configurações e Privacidade (LGPD)
+    function viewPrivacy() {
+      if (!UI.parentAuthenticated) return viewGuardianAuth();
+      return `
+        <div class="max-w-2xl mx-auto space-y-6 page-enter">
+          <button onclick="navigate('parent_dashboard')" class="text-sm font-bold text-slate-500 hover:underline">← Voltar ao Painel</button>
+
+          <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border-2 border-slate-100 space-y-5">
+            <h1 class="text-2xl font-bold text-slate-800">🔒 Configurações Prévias e Privacidade (LGPD)</h1>
+            <p class="text-xs text-slate-500">Configure uma única vez para que a criança possa ler com total autonomia e segurança.</p>
+
+            <!-- Autorização Prévia do Microfone -->
+            <div class="p-4 rounded-2xl bg-violet-50 border-2 border-violet-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="font-bold text-sm text-violet-900">🎤 Autorização Prévia do Microfone</div>
+                <div class="text-xs text-violet-700">Libere o microfone agora para a criança não ver avisos técnicos durante a leitura.</div>
+              </div>
+              <button onclick="preAuthorizeMicrophone()" class="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs shadow">
+                ${AppData.settings.micPreAuthorized ? '✓ Microfone Autorizado' : 'Autorizar Microfone'}
+              </button>
+            </div>
+
+            <div class="space-y-3">
+              <label class="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <div>
+                  <div class="font-bold text-sm text-slate-800">Navegação automática por voz</div>
+                  <div class="text-xs text-slate-500">O personagem apresenta a página, ativa o microfone automaticamente e avança ao concluir.</div>
+                </div>
+                <input type="checkbox" ${AppData.settings.autoVoiceFlow ? 'checked' : ''} onchange="toggleSetting('autoVoiceFlow', this.checked)" class="w-5 h-5 accent-violet-600" />
+              </label>
+
+              <label class="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <div>
+                  <div class="font-bold text-sm text-slate-800">Sons suaves de incentivo</div>
+                  <div class="text-xs text-slate-500">Efeitos sonoros ao acertar palavras e sinal discreto de microfone pronto.</div>
+                </div>
+                <input type="checkbox" ${AppData.settings.soundEnabled ? 'checked' : ''} onchange="toggleSetting('soundEnabled', this.checked)" class="w-5 h-5 accent-violet-600" />
+              </label>
+
+              <label class="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <div>
+                  <div class="font-bold text-sm text-slate-800">Avançar página automaticamente</div>
+                  <div class="text-xs text-slate-500">Vira a página automaticamente após celebrar a leitura correta.</div>
+                </div>
+                <input type="checkbox" ${AppData.settings.autoAdvance ? 'checked' : ''} onchange="toggleSetting('autoAdvance', this.checked)" class="w-5 h-5 accent-violet-600" />
+              </label>
+
+              <label class="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <div>
+                  <div class="font-bold text-sm text-slate-800">Restringir biblioteca ao nível atual da criança</div>
+                  <div class="text-xs text-slate-500">Exibe apenas histórias do nível atual e níveis anteriores já dominados.</div>
+                </div>
+                <input type="checkbox" ${AppData.settings.restrictToChildLevel ? 'checked' : ''} onchange="toggleSetting('restrictToChildLevel', this.checked)" class="w-5 h-5 accent-violet-600" />
+              </label>
+
+              <div class="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <div>
+                  <div class="font-bold text-sm text-slate-800">Tempo sugerido de uso diário</div>
+                  <div class="text-xs text-slate-500">Define uma meta saudável de leitura diária.</div>
+                </div>
+                <select onchange="toggleSetting('dailyLimitMinutes', Number(this.value))" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">
+                  <option value="15" ${AppData.settings.dailyLimitMinutes === 15 ? 'selected' : ''}>15 minutos</option>
+                  <option value="30" ${AppData.settings.dailyLimitMinutes === 30 ? 'selected' : ''}>30 minutos</option>
+                  <option value="45" ${AppData.settings.dailyLimitMinutes === 45 ? 'selected' : ''}>45 minutos</option>
+                  <option value="0" ${AppData.settings.dailyLimitMinutes === 0 ? 'selected' : ''}>Sem limite</option>
+                </select>
+              </div>
+
+              <label class="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <div>
+                  <div class="font-bold text-sm text-slate-800">Exibir sempre Modo Leitura Assistida (Acessibilidade)</div>
+                  <div class="text-xs text-slate-500">Útil para dispositivos sem microfone ou ambientes barulhentos.</div>
+                </div>
+                <input type="checkbox" ${AppData.settings.accessibilityFallback ? 'checked' : ''} onchange="toggleSetting('accessibilityFallback', this.checked)" class="w-5 h-5 accent-violet-600" />
+              </label>
+            </div>
+
+            <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 space-y-2 text-xs text-emerald-900">
+              <div class="font-bold text-sm">🛡️ Compromisso com a Proteção de Dados Infantis (LGPD — Art. 14)</div>
+              <ul class="list-disc pl-4 space-y-1">
+                <li><b>Processamento de áudio sem armazenamento:</b> A voz da criança é transcrita em tempo real e descartada imediatamente; nenhuma gravação é salva.</li>
+                <li><b>Coleta mínima:</b> Apenas apelido, idade aproximada e progresso pedagógico ficam salvos localmente no dispositivo.</li>
+                <li><b>Ambiente seguro:</b> Sem publicidade, sem links externos abertos para crianças e sem exposição pública de perfis.</li>
+                <li><b>Consentimento registrado em:</b> ${AppData.guardian.lgpdDate}.</li>
+              </ul>
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+              <button onclick="confirmResetData()" class="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200">
+                🗑️ Excluir todos os dados locais
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function toggleSetting(key, value) {
+      AppData.settings[key] = value;
+      SoundFX.enabled = AppData.settings.soundEnabled;
+      saveAppData();
+      showToast('Configuração salva!');
+    }
+
+    async function preAuthorizeMicrophone() {
+      try {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach(t => t.stop());
+          AppData.settings.micPreAuthorized = true;
+          saveAppData();
+          showToast('Microfone autorizado! A criança já pode ler sozinha.');
+          render();
+        } else {
+          showToast('Seu navegador gerenciará o microfone automaticamente ao abrir um livro.', 'info');
+        }
+      } catch (err) {
+        showToast('Permissão negada no navegador. Libere o microfone nas configurações do site.', 'warn');
+      }
+    }
+
+    function confirmResetData() {
+      openModal(`
+        <div class="space-y-4 text-center">
+          <div class="text-4xl">🗑️</div>
+          <h3 class="font-kid font-bold text-xl text-slate-800">Restaurar dados locais?</h3>
+          <p class="text-sm text-slate-600">Isso apagará os perfis e o histórico salvo neste navegador e restaurará os dados iniciais de demonstração.</p>
+          <div class="flex justify-center gap-3 pt-2">
+            <button onclick="closeModal()" class="px-5 py-2.5 rounded-xl bg-slate-100 font-bold text-slate-600">Cancelar</button>
+            <button onclick="executeResetData()" class="px-5 py-2.5 rounded-xl bg-rose-500 text-white font-bold">Sim, restaurar</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function executeResetData() {
+      localStorage.removeItem(STORAGE_KEY);
+      AppData = getDefaultData();
+      UI.activeChildId = AppData.children[0].id;
+      closeModal();
+      showToast('Dados locais restaurados com sucesso.', 'info');
+      navigate('home');
+    }
+
+    /* =========================================================================
+       12. ROTEADOR PRINCIPAL E INICIALIZAÇÃO
+       ========================================================================= */
+    function render() {
+      renderTopNav();
+      const app = document.getElementById('app');
+      const views = {
+        home: viewHome,
+        about: viewAbout,
+        child_select: viewChildSelect,
+        levels: viewLevels,
+        library: viewLibrary,
+        reader: viewReader,
+        book_complete: viewBookComplete,
+        rewards: viewRewards,
+        guardian_auth: viewGuardianAuth,
+        parent_dashboard: viewParentDashboard,
+        parent_add_child: viewParentAddChild,
+        parent_report: viewParentReport,
+        privacy: viewPrivacy
+      };
+      const fn = views[UI.screen] || viewHome;
+      app.innerHTML = fn();
+    }
+
+    window.onload = function () {
+      SoundFX.enabled = AppData.settings.soundEnabled;
+      // Carrega vozes do speechSynthesis antecipadamente
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+      }
+      render();
+    };
+  </script>
+</body>
+</html>
